@@ -143,15 +143,24 @@ impl Game<'_> {
                 keep
             });
         }
+        let live = &self.persist.live;
+        let leave_items = &mut self.persist.leave_items;
         self.dropped.retain(|e| {
             let keep = !gone(e.position);
             if !keep {
                 removed.push(e.id);
+                if !e.stack.is_empty() && live.binary_search_by_key(&e.id, |l| l.0).is_ok() {
+                    leave_items.insert(e.id, e.stack.clone());
+                }
             }
             keep
         });
         self.orbs.retain(|o| !gone(o.position));
-        // Unloaded with their chunk: PersistentEntitySectionManager.stopTracking.
+        // Unloaded with their chunk: PersistentEntitySectionManager.stopTracking,
+        // with `RemovalReason.UNLOADED_TO_CHUNK` for every entity that leaves here.
+        for id in &removed {
+            self.note_leave(*id, mod_api::LeaveReason::UnloadedToChunk, None);
+        }
         self.native_leaves_flush();
         // the ones saved with the chunk go with it (a trident too, unsaved).
         self.creatures.projectiles.retain(|p| {
@@ -207,6 +216,11 @@ impl Game<'_> {
         self.persist
             .anon
             .retain(|_, (at, _)| !keys.contains(&chunk_of(*at)));
+        // The kinds the flush above did not reach leave at the next sweep, also
+        // through their chunk's unload.
+        for id in &removed {
+            self.note_leave(*id, mod_api::LeaveReason::UnloadedToChunk, None);
+        }
         for id in removed {
             self.forget_entity(id);
         }

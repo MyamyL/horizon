@@ -272,6 +272,8 @@ impl Game<'_> {
         let (owner, guest) = self.tnt_owner(id, owner, guest);
         let in_water = self.bounds_in_water(bounds);
         self.tnts.remove(i);
+        // `PrimedTnt.tick` discards the entity as its fuse ends.
+        self.note_leave(id, mod_api::LeaveReason::Discarded, None);
         // PrimedTnt.tick: with `tnt_explodes` off it goes away without exploding.
         if !self
             .ui

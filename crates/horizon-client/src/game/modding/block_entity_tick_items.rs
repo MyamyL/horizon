@@ -219,7 +219,13 @@ impl Game<'_> {
                     if let Some(stack) = proposal.replacement {
                         self.dropped[index].stack = stack;
                     } else {
-                        removed.push(self.dropped.remove(index).id);
+                        let entity = self.dropped.remove(index);
+                        self.note_leave(
+                            entity.id,
+                            mod_api::LeaveReason::Discarded,
+                            Some(&entity.stack),
+                        );
+                        removed.push(entity.id);
                     }
                 }
             }
@@ -236,7 +242,7 @@ impl Game<'_> {
         self.block_entity_tick_key = parent.0;
         self.block_entity_tick_items = parent.1;
         for id in removed {
-            self.native_entity_left(id);
+            self.native_entity_left(id, mod_api::LeaveReason::Discarded);
         }
     }
 

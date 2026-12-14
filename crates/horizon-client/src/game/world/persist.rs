@@ -268,6 +268,13 @@ pub struct EntityMemory {
     /// lookup from the call on, taken out of their lists at the next sweep of
     /// departed entities. Mobs go at once and never wait here.
     pub(super) removals: Vec<super::commands::Target>,
+    /// Why each announced entity left the level, for `entity_leave_level`,
+    /// until it is told. A removal the game's own list sweep notices without
+    /// an entry left some other way and is told `Discarded`.
+    pub(super) leave_reasons: HashMap<u32, mod_api::LeaveReason>,
+    /// The stack each item entity carried when it left, for
+    /// `entity_leave_level`, until it is told.
+    pub(super) leave_items: HashMap<u32, horizon_client::items::ItemStack>,
 }
 
 impl EntityMemory {
@@ -1665,6 +1672,10 @@ impl Game<'_> {
     /// world with the player (`setRemoved(UNLOADED_WITH_PLAYER)`).
     pub(super) fn remove_vehicle_tree(&mut self, root: u32) {
         let gone = self.vehicle_tree_ids(root);
+        // It leaves the level with the player (`UNLOADED_WITH_PLAYER`).
+        for &id in &gone {
+            self.note_leave(id, mod_api::LeaveReason::UnloadedWithPlayer, None);
+        }
         self.mobs.retain(|m| !gone.contains(&m.id));
         self.persist.off_level.retain(|id, _| !gone.contains(id));
         for &id in &gone {
