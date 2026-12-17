@@ -1576,13 +1576,14 @@ impl Game<'_> {
         let medium = horizon_client::entities::StandMedium::from_heights(water_height, lava_height);
         // `LivingEntity.aiStep` -> `updateFallFlying`, before travel: a
         // fall-flying stand that cannot glide (on the ground, a passenger,
-        // or wearing no glider in the slot it equips to) stops this tick.
+        // levitating, or wearing no working glider) stops this tick.
         // It runs before the collider query below, so the planned delta
         // the query expands by is the one travel will move by.
         if a.fall_flying {
             let items = self.res.items();
             let glides = !a.on_ground
                 && a.vehicle.is_none()
+                && !a.effects.iter().any(|e| e.id == "minecraft:levitation")
                 && (0..horizon_items::equipment::SLOT_NAMES.len()).any(|s| {
                     a.equipment[s].as_ref().is_some_and(|stack| {
                         horizon_client::item_sync::can_glide_using(
