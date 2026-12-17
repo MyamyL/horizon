@@ -38,8 +38,11 @@ impl Game<'_> {
 
     /// Whether an item draws the same each frame: no mod draws it or its decorations, and no
     /// cooldown shades an icon.
-    fn item_draw_is_steady(&self) -> bool {
-        use mod_api::{__private::listened, HookId};
+    pub(super) fn item_draw_is_steady(&self) -> bool {
+        use mod_api::{
+            __private::{has_part_hook, listened},
+            HookId,
+        };
         self.cooldowns.is_empty()
             && ![
                 HookId::ItemIconDraw,
@@ -47,7 +50,7 @@ impl Game<'_> {
                 HookId::ItemDecorations,
             ]
             .into_iter()
-            .any(listened)
+            .any(|hook| listened(hook) || has_part_hook(hook))
     }
 
     /// Whether `stack`'s icon comes from the item renderer's cache of drawn vertices, which is
