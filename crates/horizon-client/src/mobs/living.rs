@@ -841,6 +841,7 @@ impl Mob {
         if self.no_physics {
             self.position = self.position.add_vector(wanted);
             self.horizontal_collision = false;
+            self.vertical_collision = false;
             self.vertical_collision_below = false;
             return;
         }
@@ -901,6 +902,7 @@ impl Mob {
         // A server's mobs are authoritative (`isLocalInstanceAuthoritative`):
         // the vertical flags update even without vertical movement.
         let vertical = wanted.y != moved.y;
+        self.vertical_collision = vertical;
         self.vertical_collision_below = vertical && wanted.y < 0.0;
         self.on_ground = self.vertical_collision_below;
         // Entity.setOnGroundWithMovement's checkSupportingBlock, before
@@ -1073,8 +1075,9 @@ impl Mob {
     }
     /// `Entity.move(PLAYER, delta)` in `handleMoveVehicle` for a mount its
     /// rider's client moves, from `from` to where the server's own collisions
-    /// let it go (`movement`): `setOnGroundWithMovement` only when the move
-    /// went up or down (the server isn't the mount's authority), then
+    /// let it go (`movement`): `horizontalCollision` always, the vertical pair
+    /// and `setOnGroundWithMovement` only when the move went up or down (the
+    /// server isn't the mount's authority), then
     /// `applyMovementEmissionAndPlaySound`, since the server is not the
     /// client (`!level().isClientSide()`). So the server plays the hoof
     /// steps, gallops and swim strokes and sends the step game event to
@@ -1091,9 +1094,17 @@ impl Mob {
     ) {
         let before = self.position;
         self.position = from.add_vector(movement);
+        // horizontalCollision, which every move sets and the later
+        // `setOnGroundWithMovement(onGround, movement)` keeps: a mount its
+        // rider's client moves runs no `do_move` of its own.
+        let differs = |a: f64, b: f64| (b - a).abs() >= f64::from(1.0e-5_f32);
+        self.horizontal_collision = differs(delta.x, movement.x) || differs(delta.z, movement.z);
         if delta.y.abs() > 0.0 {
-            // verticalCollisionBelow, then checkSupportingBlock.
-            self.on_ground = delta.y != movement.y && delta.y < 0.0;
+            // verticalCollision and verticalCollisionBelow, then
+            // checkSupportingBlock.
+            self.vertical_collision = delta.y != movement.y;
+            self.vertical_collision_below = self.vertical_collision && delta.y < 0.0;
+            self.on_ground = self.vertical_collision_below;
             self.check_supporting_block(w, Some(movement));
         }
         self.movement_emission(w, movement, events);
@@ -2980,9 +2991,12 @@ mod tests {
                 std::sync::Arc::new(crate::chunk::Chunk::empty(0, 0)),
             );
             let floor = registry.default_state(ground).unwrap();
+            // A stone ceiling at y 3, over the floor, for the move that goes up.
+            let stone = registry.default_state("minecraft:stone").unwrap();
             for x in 0..=1 {
                 for z in 0..=1 {
                     world.set(x, 0, z, floor).unwrap();
+                    world.set(x, 3, z, stone).unwrap();
                 }
             }
             let w = MobWorld {
@@ -3056,15 +3070,24 @@ mod tests {
                 section_writer: None,
             };
             let kind = std::sync::Arc::new(types.types["minecraft:pig"].clone());
-            let mut m = Mob::new(1, kind, Vec3::new(0.5, 1.0, 0.5), 0.0);
+            let mut m = Mob::new(1, kind.clone(), Vec3::new(0.5, 1.0, 0.5), 0.0);
             // Falling faster than gravity, so the landing is hard enough.
             m.velocity = Vec3::new(0.0, -1.0, 0.0);
             m.fall_distance = 8.0;
             m.do_move(&w, level, &mut Vec::new(), &mut MoveGate::new());
             assert_eq!(m.health, health, "{ground}: health after an 8 block fall");
             assert!(
-                m.vertical_collision_below,
+                m.vertical_collision && m.vertical_collision_below,
                 "{ground}: the pig lands on the block"
+            );
+            // Entity.move: a move up stopped by the ceiling is a vertical collision, not one
+            // from below.
+            let mut up = Mob::new(2, kind, Vec3::new(0.5, 1.5, 0.5), 0.0);
+            up.velocity = Vec3::new(0.0, 1.0, 0.0);
+            up.do_move(&w, level, &mut Vec::new(), &mut MoveGate::new());
+            assert!(
+                up.vertical_collision && !up.vertical_collision_below,
+                "{ground}: the pig's head hits the ceiling"
             );
             if bounces {
                 assert!(

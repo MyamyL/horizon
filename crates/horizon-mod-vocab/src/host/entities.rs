@@ -342,6 +342,44 @@ pub trait EntitiesBackend {
     /// 379.
     #[access(WorldOnly)]
     fn entity_on_ground(&self, entity: EntityRef) -> Option<bool>;
+    /// Side: server.
+    /// Whether the entity's last move was stopped on x or z (`Entity.horizontalCollision`): a
+    /// mob that ran or was knocked into a wall, as its own move, a piston's push or its rider's
+    /// client's move left it. A guest's is the claim of its last accepted movement packet, as
+    /// `ServerGamePacketListenerImpl.handleMovePlayer` sets it (`setOnGroundWithMovement`), or the
+    /// server's move of a packet it refused; the integrated owner's is its own body's, the claim
+    /// its packet would carry. Players and mobs; None for other kinds, a stale handle and on a
+    /// client.
+    #[access(WorldOnly)]
+    fn entity_horizontal_collision(&self, entity: EntityRef) -> Option<bool>;
+    /// Side: server.
+    /// Whether the entity's last move was stopped on y, going up or down
+    /// (`Entity.verticalCollision`). A mob's last move; a mob a player's client moves (a ridden
+    /// horse) and a guest only write it with a move that goes up or down, as vanilla's server does
+    /// for a client-authoritative entity: a guest's is the server's move of its last movement
+    /// report with a y part (`handleMovePlayer`'s `player.move`), so it is mostly false, and a
+    /// level walk keeps it. The integrated owner's is its own body's every tick (the client's
+    /// `LocalPlayer`), which differs from vanilla's integrated server and from a guest: read
+    /// `entity_on_ground` for a player's landing. Players and mobs; None for other kinds, a stale
+    /// handle and on a client.
+    #[access(WorldOnly)]
+    fn entity_vertical_collision(&self, entity: EntityRef) -> Option<bool>;
+    /// Side: server.
+    /// Whether the entity's last move came down onto something
+    /// (`Entity.verticalCollisionBelow`: stopped on y while it went down), from the same move
+    /// as `entity_vertical_collision`. The integrated owner's is true every tick it stands, a
+    /// guest's mostly false (its client sends a landing already on the floor): read
+    /// `entity_on_ground` for a player. Players and mobs; None for other kinds, a stale handle and
+    /// on a client.
+    #[access(WorldOnly)]
+    fn entity_vertical_collision_below(&self, entity: EntityRef) -> Option<bool>;
+    /// Side: server.
+    /// The blocks the entity has fallen (`Entity.fallDistance`), what its next landing hurts by:
+    /// a landing, water and `entity_reset_fall_distance` set it back to zero. Server players, guests
+    /// and mobs, the ones `entity_set_fall_distance` writes; None for other kinds, a stale handle
+    /// and on a client.
+    #[access(WorldOnly)]
+    fn entity_fall_distance(&self, entity: EntityRef) -> Option<f64>;
     /// Side: both.
     /// The entity's box (`Entity.getBoundingBox`): its lowest and highest
     /// corner. A display has coincident corners at its position; its width and

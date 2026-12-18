@@ -340,6 +340,63 @@ impl Game<'_> {
                 .is_some_and(|h| with_entity!(self, h, e => e.on_ground())),
         )
     }
+    /// The flags the server's entity keeps of its last move: `[horizontalCollision,
+    /// verticalCollision, verticalCollisionBelow]`. A mob's are its own move's; a guest's are
+    /// those `handleMovePlayer` leaves (the packet's claim for the horizontal one, the server's
+    /// move of its last report with a y part for the vertical pair). The integrated owner's are
+    /// its body's own, a `LocalPlayer`'s that writes the vertical pair every tick: a deviation
+    /// from vanilla's integrated server, which the docs state. None for other kinds, a stale
+    /// handle or a client.
+    fn native_move_collision(&self, entity: EntityRef) -> Option<[bool; 3]> {
+        let t = self.native_entity_target(entity)?;
+        if let Some(g) = self.native_target_guest(t) {
+            return Some([
+                g.horizontal_collision,
+                g.vertical_collision,
+                g.rests_on_ground,
+            ]);
+        }
+        match t {
+            Target::Player => {
+                let c = self.player.as_ref()?.collision;
+                Some([c.horizontal, c.vertical, c.below])
+            }
+            Target::Mob(id) => {
+                let m = self.mobs.iter().find(|m| m.id == id)?;
+                Some([
+                    m.horizontal_collision,
+                    m.vertical_collision,
+                    m.vertical_collision_below,
+                ])
+            }
+            _ => None,
+        }
+    }
+    /// Whether the entity's last move was stopped on x or z (`Entity.horizontalCollision`).
+    pub(super) fn entity_horizontal_collision(&self, entity: EntityRef) -> Option<bool> {
+        Some(self.native_move_collision(entity)?[0])
+    }
+    /// Whether the entity's last move was stopped on y, going up or down
+    /// (`Entity.verticalCollision`).
+    pub(super) fn entity_vertical_collision(&self, entity: EntityRef) -> Option<bool> {
+        Some(self.native_move_collision(entity)?[1])
+    }
+    /// Whether the entity's last move came down onto something
+    /// (`Entity.verticalCollisionBelow`).
+    pub(super) fn entity_vertical_collision_below(&self, entity: EntityRef) -> Option<bool> {
+        Some(self.native_move_collision(entity)?[2])
+    }
+    /// The blocks the entity has fallen since it last stood or was reset
+    /// (`Entity.fallDistance`): server players, guests and mobs, the ones
+    /// `entity_set_fall_distance` writes.
+    pub(super) fn entity_fall_distance(&self, entity: EntityRef) -> Option<f64> {
+        match self.native_entity_target(entity)? {
+            Target::Mob(id) => Some(self.mobs.iter().find(|m| m.id == id)?.fall_distance),
+            Target::Player => Some(self.player.as_ref()?.fall_distance),
+            Target::Guest(conn) => Some(self.command_guest(conn)?.motion.as_deref()?.fall_distance),
+            _ => None,
+        }
+    }
     /// The entity's box (`Entity.getBoundingBox`): its lowest and highest
     /// corner. Tracked client copies include End crystals and resized displays.
     /// A dragon part has its own box. None if no box is available. API 379.
@@ -866,6 +923,62 @@ mod tests {
             let fake = game.fake_player(level, 2, "fake").unwrap().entity();
             assert!(game.entity_set_fall_distance(fake, 9.0));
             assert_eq!(*fake_fall(game), 9.0);
+        });
+    }
+
+    /// The last move's flags and the fall: a mob's own, a guest's from its record of its last
+    /// accepted report (not its body, which the server does not move), and none for a kind
+    /// that is not living.
+    #[test]
+    #[ignore = "daily"]
+    fn move_collision_and_fall_reads_answer_a_mob_and_a_guest() {
+        use super::super::minecarts::{CartKind, Minecart};
+        use horizon_client::mobs::Mob;
+        super::super::native_entity_refs::tests::with_game(|game| {
+            super::super::bossbars::audience_tests::add_real_and_fake(game);
+            game.options.dedicated = Some(Vec::new());
+            let kind = game
+                .res
+                .mob_types()
+                .get("minecraft:zombie")
+                .unwrap()
+                .clone();
+            let mut zombie = Mob::new(40, kind, Vec3::ZERO, 0.0);
+            zombie.horizontal_collision = true;
+            zombie.vertical_collision = true;
+            zombie.fall_distance = 2.5;
+            game.mobs.push(zombie);
+            game.carts
+                .push(Minecart::new(41, CartKind::Rideable, Vec3::ZERO));
+            let (zombie, cart) = (game.entity(40).unwrap(), game.entity(41).unwrap());
+            assert_eq!(game.entity_horizontal_collision(zombie), Some(true));
+            assert_eq!(game.entity_vertical_collision(zombie), Some(true));
+            assert_eq!(game.entity_vertical_collision_below(zombie), Some(false));
+            assert_eq!(game.entity_fall_distance(zombie), Some(2.5));
+            assert_eq!(game.entity_horizontal_collision(cart), None);
+            assert_eq!(game.entity_fall_distance(cart), None);
+            // A fake guest: its record's flags, its body's fall.
+            let level = game.level(game.dim.id()).unwrap();
+            let fake = game.fake_player(level, 2, "fake").unwrap().entity();
+            let hub = &mut game.lan.as_mut().unwrap().hub;
+            let conn = hub.guests.iter().find(|g| g.uuid == 2).unwrap().conn;
+            let i = hub.guests.connection_index(conn).unwrap();
+            hub.guests.update(i, |g| {
+                g.horizontal_collision = true;
+                g.vertical_collision = true;
+                g.rests_on_ground = true;
+            });
+            hub.guests
+                .motion_mut(conn)
+                .expect("a fake has a motion")
+                .fall_distance = 4.0;
+            assert_eq!(game.entity_horizontal_collision(fake), Some(true));
+            assert_eq!(game.entity_vertical_collision(fake), Some(true));
+            assert_eq!(game.entity_vertical_collision_below(fake), Some(true));
+            assert_eq!(game.entity_fall_distance(fake), Some(4.0));
+            // A stale handle: nothing.
+            game.mobs.clear();
+            assert_eq!(game.entity_horizontal_collision(zombie), None);
         });
     }
 

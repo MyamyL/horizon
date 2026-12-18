@@ -1005,11 +1005,17 @@ impl Hub {
                     if let Some(last) = g.moves.last() {
                         g.on_ground = last.on_ground;
                         g.rests_on_ground = last.rests_on_ground;
+                        g.vertical_collision = last.vertical_collision;
+                        g.horizontal_collision = last.horizontal_collision;
                         g.known_movement = last.delta();
                     } else {
                         g.on_ground = at_start && g.moves_from_ground || stationary && g.on_ground;
                         g.rests_on_ground = at_start && g.moves_origin.rests_on_ground
                             || stationary && g.rests_on_ground;
+                        g.vertical_collision = at_start && g.moves_origin.vertical_collision
+                            || stationary && g.vertical_collision;
+                        g.horizontal_collision = at_start && g.moves_origin.horizontal_collision
+                            || stationary && g.horizontal_collision;
                         g.known_movement = [0.0; 3];
                     }
                     g.movement_this_tick = false;

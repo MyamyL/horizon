@@ -76,6 +76,34 @@ trident's write also updates the synced flag clients read. An armor stand recomp
 `Marker || NoGravity` when it is loaded, so its write is not persisted; an unsimulated kind keeps the value
 in its saved compound.
 
+## Collisions and falls
+
+`EntityRef::horizontal_collision`, `vertical_collision` and `vertical_collision_below` take `&dyn Host` and read
+the flags `Entity.move` leaves of the entity's last move: `horizontalCollision` (stopped on x or z, a wall),
+`verticalCollision` (stopped on y, going up or down) and `verticalCollisionBelow` (stopped on y while going down: it
+came down onto something). A mob's are its own last move's, whether its AI, a knockback, a piston's push or a mod
+moved it: a mob knocked into a wall reads `horizontal_collision` on the tick it hits it. A mount a player's client
+moves (a ridden horse) takes them from the server's move of what that client sent (`handleMoveVehicle`).
+
+`Entity.move` writes the vertical pair of a client-authoritative entity, a player or a mount a player drives, only
+for a move that goes up or down; a level move keeps the last pair. A guest's flags are those
+`ServerGamePacketListenerImpl.handleMovePlayer` leaves on a `ServerPlayer`: the horizontal one is the claim the
+client sent with its last accepted packet (or the server's own move of a packet it refused), the vertical pair is
+the server's own move of the last reported position that went up or down, which a client that already landed rarely
+makes collide, so it is mostly false. The integrated owner's are its own body's (the client's `LocalPlayer`, every
+tick): its `vertical_collision_below` is true every tick it stands, unlike a guest's and unlike vanilla's integrated
+server. For a player's landing read `EntityRef::on_ground`. `EntityRef::fall_distance` reads `Entity.fallDistance`, the
+blocks fallen that the next landing hurts by (zero again after a landing, water or `reset_fall_distance`), for
+server players, guests and mobs; `set_fall_distance` writes it. All four are server reads: `None` on a client, for
+another kind of entity and for a stale handle. In a mob's goal tick they read the ticking mob too.
+
+```rust
+// A knocked-back target slammed into a wall: a wall stopped its last move.
+let slammed = entity.horizontal_collision(host) == Some(true);
+// Still in the air after a long drop: the move that lands it resets the distance.
+let falling_far = entity.fall_distance(host).is_some_and(|fallen| fallen > 3.0);
+```
+
 ## Mob flags
 
 Through `MobRef`: `no_ai`/`set_no_ai` (`Mob.isNoAi` and `setNoAi`: the mob stands, saved as `NoAI`) and

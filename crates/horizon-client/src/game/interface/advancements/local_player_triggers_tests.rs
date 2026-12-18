@@ -51,8 +51,9 @@ fn still_move(game: &mut Game<'_>, conn: u32) {
                 from: guest.position,
                 to: guest.position,
                 on_ground: false,
-                horizontal_collision: false,
                 rests_on_ground: false,
+                vertical_collision: false,
+                horizontal_collision: false,
                 boundary: None,
             });
         })
@@ -144,8 +145,9 @@ fn integrated_owner_honey_slide_grants() {
                     from: [3.0, 64.0, 5.0],
                     to: guest.position,
                     on_ground: false,
-                    horizontal_collision: false,
                     rests_on_ground: false,
+                    vertical_collision: false,
+                    horizontal_collision: false,
                     boundary: None,
                 });
             })
@@ -363,8 +365,9 @@ fn a_guest_entering_a_block_still_grants_once() {
                     from: guest.position,
                     to: guest.position,
                     on_ground: false,
-                    horizontal_collision: false,
                     rests_on_ground: false,
+                    vertical_collision: false,
+                    horizontal_collision: false,
                     boundary: None,
                 });
             })
@@ -393,8 +396,9 @@ fn a_guest_entering_a_block_still_grants_once() {
                     from: guest.position,
                     to: guest.position,
                     on_ground: false,
-                    horizontal_collision: false,
                     rests_on_ground: false,
+                    vertical_collision: false,
+                    horizontal_collision: false,
                     boundary: None,
                 });
             })

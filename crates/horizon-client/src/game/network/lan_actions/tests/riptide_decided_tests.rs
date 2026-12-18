@@ -97,8 +97,9 @@ fn launch(case: Case) -> Outcome {
                             from: case.before,
                             to: case.at_use,
                             on_ground: case.on_ground,
-                            horizontal_collision: false,
                             rests_on_ground: false,
+                            vertical_collision: false,
+                            horizontal_collision: false,
                             boundary: None,
                         });
                     }

@@ -65,6 +65,7 @@ mod view_center;
 use advancements::AdvancementOwners;
 use chat::yellow_names;
 use heard_packet::HeardPacket;
+pub use move_collision::VerticalHit;
 pub use pending_move::{
     Accepted, Hearing, MOVE_PACKET_BUDGET, MOVE_PACKET_QUEUE, MovePacket, PendingMove,
 };
@@ -6831,7 +6832,10 @@ impl Hub {
                 return;
             }
         };
-        let (wrongly, refusal, stands) = self.collide(i, to, ctx);
+        let (wrongly, refusal, collided) = self.collide(i, to, ctx);
+        // This move's own landing, for the anticheat's ground check and clientIsFloating: a move
+        // without a y part comes down onto nothing.
+        let stands = collided.vertical.is_some_and(|v| v.below);
         // Walking and a displacement may not commute at a wall. An old-frame
         // report that cannot be rebased legally must not move the server body,
         // but a teleport for it would discard the client's newer prediction.
@@ -6845,10 +6849,17 @@ impl Hub {
             events.push(HostEvent::Warn(line));
         }
         if let Some(cause) = refusal {
+            // `player.move` ran before the checks: a refused report keeps the server's move's
+            // horizontalCollision (the packet's claim is the accepted branch's) and, for a move
+            // with a y part, its vertical pair.
             self.guests.update(i, |g| {
                 (g.yaw, g.pitch) = (yaw, pitch);
                 if stale_at_obstacle {
                     g.head_yaw = yaw;
+                }
+                g.horizontal_collision = collided.horizontal;
+                if let Some(v) = collided.vertical {
+                    (g.vertical_collision, g.rests_on_ground) = (v.collision, v.below);
                 }
             });
             if !stale_at_obstacle {
@@ -6927,7 +6938,7 @@ impl Hub {
             yaw,
             pitch,
             flags,
-            stands,
+            vertical: collided.vertical,
             floating,
             hover_excused,
             glide_support,

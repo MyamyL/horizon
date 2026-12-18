@@ -232,10 +232,12 @@ pub struct GuestMove {
     pub from: [f64; 3],
     pub to: [f64; 3],
     pub on_ground: bool,
-    /// The packet's `horizontalCollision` claim (flags bit 1), for the server
-    /// body's `setOnGroundWithMovement`.
-    pub horizontal_collision: bool,
+    /// The move's `Entity.verticalCollisionBelow`, `verticalCollision` and
+    /// `horizontalCollision`, as the guest's own fields of the same names are once it is
+    /// committed (a move without a y part keeps the vertical pair of the one before).
     pub rests_on_ground: bool,
+    pub vertical_collision: bool,
+    pub horizontal_collision: bool,
     pub boundary: Option<MoveBoundary>,
 }
 
@@ -250,6 +252,8 @@ pub(super) struct MoveOrigin {
     pub(super) boundary: Option<MoveBoundary>,
     pub(super) teleport: i32,
     pub(super) rests_on_ground: bool,
+    pub(super) vertical_collision: bool,
+    pub(super) horizontal_collision: bool,
 }
 
 /// Detailed position and damage logs are for isolated movement diagnostics only.
@@ -455,9 +459,19 @@ pub struct Guest {
     pub above_ground_vehicle_ticks: i32,
     pub vehicle_gravity: f64,
     pub vehicle_rests: bool,
-    /// `Entity.verticalCollisionBelow` of the player's own body: its last
-    /// accepted move came down onto something.
+    /// `Entity.verticalCollisionBelow` of the player's own body: the server's move of its last
+    /// report that went up or down came down onto something. `Entity.move` writes the vertical
+    /// pair only for a move with a y part (a server's player is not local-authoritative), so a
+    /// level walk, a turn of the head or a status packet keeps it; a refused report's move sets
+    /// it too, as vanilla moves the player before it sends it back.
     pub rests_on_ground: bool,
+    /// `Entity.verticalCollision` of the player's own body: that move was stopped on y, going up
+    /// or down (`rests_on_ground` is the down half).
+    pub vertical_collision: bool,
+    /// `Entity.horizontalCollision` of the player's own body: the claim of its last accepted
+    /// movement packet (`setOnGroundWithMovement(packet.isOnGround(), packet.horizontalCollision())`),
+    /// or the server's own move of a report it refused (stopped on x or z).
+    pub horizontal_collision: bool,
     /// `ServerGamePacketListenerImpl.lastSupportedBlocksSend`: the connection
     /// tick the blocks under the player were last force-sent.
     pub support_blocks_sent: u64,
@@ -1056,6 +1070,8 @@ impl Guest {
             vehicle_gravity: 0.0,
             vehicle_rests: false,
             rests_on_ground: false,
+            vertical_collision: false,
+            horizontal_collision: false,
             support_blocks_sent: 0,
             claim_blocks: Default::default(),
             position_this_tick: false,

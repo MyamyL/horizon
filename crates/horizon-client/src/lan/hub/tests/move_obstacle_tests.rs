@@ -25,11 +25,24 @@ fn collide(
     border: &crate::worldborder::WorldBorder,
     to: [f64; 3],
 ) -> (bool, Option<Cause>) {
+    let (wrongly, refused, _) = replay(fixture, colliders, border, [20.5, 5.0, 20.5], to);
+    (wrongly, refused)
+}
+
+/// [`Hub::collide`] for the guest at `from` (on the ground there when its feet are at y 5)
+/// moving to `to`.
+fn replay(
+    fixture: &crate::test_fixtures::Vanilla,
+    colliders: &[Aabb],
+    border: &crate::worldborder::WorldBorder,
+    from: [f64; 3],
+    to: [f64; 3],
+) -> (bool, Option<Cause>, super::super::move_collision::MoveHit) {
     let mut world = floor(fixture);
     let (mut hub, _rx) = hub_with_a_guest();
     hub.entity_colliders = colliders.to_vec();
     hub.guests.update(0, |g| {
-        (g.position, g.on_ground) = ([20.5, 5.0, 20.5], true);
+        (g.position, g.on_ground) = (from, from[1] == 5.0);
     });
     let mut next_entity = 2;
     let ctx = TickCtx {
@@ -50,8 +63,7 @@ fn collide(
         border,
         streaming: None,
     };
-    let (wrongly, refusal, _) = hub.collide(0, to, &ctx);
-    (wrongly, refusal)
+    hub.collide(0, to, &ctx)
 }
 
 #[test]
@@ -97,4 +109,57 @@ fn a_guest_walking_through_the_world_border_is_sent_back() {
         collide(fixture, &[], &border, out),
         (true, Some(Cause::MovedWrongly))
     );
+}
+
+/// `Entity.move`'s vertical flags of the server's move of a report (`handleMovePlayer`'s
+/// `player.move`): stopped on y going down is a collision from below, going up only a
+/// collision; a move the blocks leave alone is neither. A move without a y part sets none of
+/// the two: a server's player is not local-authoritative, so they stay as they were.
+#[test]
+#[ignore = "daily"]
+fn the_servers_move_of_a_report_keeps_its_vertical_collision() {
+    let Some(fixture) = crate::test_fixtures::vanilla() else {
+        return;
+    };
+    let border = crate::worldborder::WorldBorder::default();
+    let flags = |colliders: &[Aabb], from, to| {
+        let (_, _, hit) = replay(fixture, colliders, &border, from, to);
+        hit.vertical.map(|v| (v.collision, v.below))
+    };
+    // From half a block over the floor to 0.1 into it: the floor stops it at y 5.
+    assert_eq!(
+        flags(&[], [20.5, 5.5, 20.5], [20.5, 4.9, 20.5]),
+        Some((true, true))
+    );
+    // Down onto the floor exactly, as a client sends a landing: nothing stops it.
+    assert_eq!(
+        flags(&[], [20.5, 5.5, 20.5], [20.5, 5.0, 20.5]),
+        Some((false, false))
+    );
+    // Up into a box over the head (1.8 tall, at y 7.2): stopped, not from below.
+    let ceiling = Aabb::new(Vec3::new(20.0, 7.2, 20.0), Vec3::new(21.0, 8.2, 21.0));
+    assert_eq!(
+        flags(&[ceiling], [20.5, 5.0, 20.5], [20.5, 5.6, 20.5]),
+        Some((true, false))
+    );
+    // A level walk on the floor: the vertical pair is left alone.
+    assert_eq!(flags(&[], [20.5, 5.0, 20.5], [20.6, 5.0, 20.5]), None);
+}
+
+/// `Entity.move`'s `horizontalCollision` of the server's move of a report, which a refused
+/// report keeps: a walk into a box east of the body is stopped on x, one along it is not.
+#[test]
+#[ignore = "daily"]
+fn the_servers_move_of_a_report_keeps_its_horizontal_collision() {
+    let Some(fixture) = crate::test_fixtures::vanilla() else {
+        return;
+    };
+    let border = crate::worldborder::WorldBorder::default();
+    // A box from x 21 on: the body (0.6 wide) stops at x 20.7.
+    let wall = Aabb::new(Vec3::new(21.0, 5.0, 20.0), Vec3::new(22.0, 7.0, 21.0));
+    let hit = |to| replay(fixture, &[wall], &border, [20.5, 5.0, 20.5], to).2;
+    let into = hit([20.9, 5.0, 20.5]);
+    assert!(into.horizontal, "the box stops the walk east");
+    assert_eq!(into.vertical, None, "a level walk sets no vertical flag");
+    assert!(!hit([20.5, 5.0, 20.7]).horizontal, "a walk south passes it");
 }

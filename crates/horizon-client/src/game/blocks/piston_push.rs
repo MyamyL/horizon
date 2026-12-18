@@ -826,8 +826,15 @@ impl Game<'_> {
             return;
         }
         let movement = gate.delta();
-        // `Entity.move` with `noPhysics`: `setPos` the whole way.
+        // `Entity.move` with `noPhysics`: `setPos` the whole way, every
+        // collision flag cleared.
         if no_physics {
+            if let MoveWho::Entity(EntityHandle::Mob(i)) = target {
+                let m = &mut self.mobs[i];
+                m.horizontal_collision = false;
+                m.vertical_collision = false;
+                m.vertical_collision_below = false;
+            }
             self.apply_push(&mut gate, target, movement);
             return;
         }
@@ -855,6 +862,7 @@ impl Game<'_> {
             self.apply_push(&mut gate, target, moved);
         }
         self.set_pushed_on_ground(target, movement, moved);
+        self.set_pushed_collision(target, movement, moved);
     }
 
     /// `Entity.move(mover, …)` for the local player pushed by a lid: ordinary move with
@@ -1345,6 +1353,7 @@ impl Game<'_> {
         }
         with_piston_noclip(piston_direction, || {
             self.set_pushed_on_ground(target, limited, resolved);
+            self.set_pushed_collision(target, limited, resolved);
         });
         // Restitution reads the new landing block even when the push was blocked.
         if let Some(i) = mob {
@@ -1480,6 +1489,26 @@ impl Game<'_> {
                 entity.set_piston_on_ground(on_ground);
                 entity.refresh_move_support(&mut scene, Some(moved));
             });
+        }
+    }
+
+    /// The collision flags a block's push (`Entity.move` with `PISTON`,
+    /// `SHULKER_BOX` or `SHULKER`) leaves on a mob, which a mod reads until the
+    /// mob's own next move (block entities tick after the entities):
+    /// `horizontalCollision` with every push, the vertical pair with one that
+    /// goes up or down, or always when no player's client moves the mob
+    /// (`isLocalInstanceAuthoritative`).
+    fn set_pushed_collision(&mut self, target: MoveWho, wanted: Vec3, moved: Vec3) {
+        let MoveWho::Entity(EntityHandle::Mob(i)) = target else {
+            return;
+        };
+        let m = &mut self.mobs[i];
+        // !Mth.equal(delta, movement) on x or z, exact on y.
+        let differs = |a: f64, b: f64| (b - a).abs() >= f64::from(1.0e-5_f32);
+        m.horizontal_collision = differs(wanted.x, moved.x) || differs(wanted.z, moved.z);
+        if wanted.y.abs() > 0.0 || !horizon_client::mobs::equine::moved_by_client(m) {
+            m.vertical_collision = wanted.y != moved.y;
+            m.vertical_collision_below = m.vertical_collision && wanted.y < 0.0;
         }
     }
 
@@ -2728,6 +2757,32 @@ mod h255_mob_piston_ground_tests {
         });
     }
 
+    /// `Entity.move(PISTON, …)` sets a pushed mob's collision flags, which it
+    /// keeps until its own next move: a wall that stops the push east is a
+    /// horizontal collision, and the server, the mob's authority, writes the
+    /// vertical pair of a level push too (neither).
+    #[test]
+    #[ignore = "daily"]
+    fn a_piston_push_into_a_wall_is_the_mobs_horizontal_collision() {
+        with_game(|game| {
+            assert!(game.run_command("setblock 9 202 4 minecraft:stone"));
+            let i = added_mob(game, 21, "husk", true, 8.5);
+            game.mobs[i].vertical_collision = true;
+            game.mobs[i].vertical_collision_below = true;
+            added_push(game, i, Vec3::new(0.3, 0.0, 0.0));
+            let m = &game.mobs[i];
+            assert!(
+                (m.position.x - 8.7).abs() < 1.0e-6,
+                "the stone stops the push: x {}",
+                m.position.x
+            );
+            assert!(m.horizontal_collision, "the push hit the stone");
+            assert!(
+                !m.vertical_collision && !m.vertical_collision_below,
+                "a server's mob takes the level push's vertical pair"
+            );
+        });
+    }
     #[test]
     #[ignore = "daily"]
     fn h255_added_tnt_authority_and_exhausted_budget() {
@@ -3121,7 +3176,15 @@ mod lid_push_tests {
             game.lid_push(lid, area(2.0, 2.0, 3.0, 3.0), Vec3::new(0.0, 0.5, 0.0));
             assert_eq!(item_y(game), 200.75, "the stone stops the item");
             let pig = game.mobs.iter().find(|m| m.species() == Species::Pig);
-            let pig = pig.expect("the pig").position.y;
+            let pig = pig.expect("the pig");
+            // Entity.move(SHULKER): stopped going up, a vertical collision not from below.
+            assert!(
+                pig.vertical_collision
+                    && !pig.vertical_collision_below
+                    && !pig.horizontal_collision,
+                "the stone stops the pig's rise"
+            );
+            let pig = pig.position.y;
             let pig_height = f64::from(0.9_f32);
             assert!(
                 (pig - (201.0 - pig_height)).abs() < 1.0e-9,

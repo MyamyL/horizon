@@ -1,0 +1,5 @@
+# The last move's collision flags and the fall distance read through an entity handle: prepared resources.
+# PACKAGE TEST TARGET daily REASON, sorted.
+horizon-client game::lan_vehicles::controller_tests::a_guests_horse_driven_into_a_wall_collides lib daily resources
+horizon-client game::native_entity_motion::tests::move_collision_and_fall_reads_answer_a_mob_and_a_guest lib daily resources
+horizon-client game::piston_push::h255_mob_piston_ground_tests::a_piston_push_into_a_wall_is_the_mobs_horizontal_collision lib daily resources

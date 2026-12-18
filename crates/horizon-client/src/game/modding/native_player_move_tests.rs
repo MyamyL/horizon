@@ -1,7 +1,7 @@
 //! `player_move`: the hook hears a held report with the player's state swapped in, and its
 //! veto decides what the hub does with it. The ordered cases run the real game tick.
 use super::native_guest_turn_tests::with_guests;
-use horizon_client::lan::hub::{Accepted, PendingMove};
+use horizon_client::lan::hub::{Accepted, PendingMove, VerticalHit};
 use mod_api::{Flow, Hooks, PlayerMoveEvent, ServerHost};
 use std::sync::{Arc, Mutex};
 
@@ -37,7 +37,10 @@ fn hold(game: &mut super::Game<'_>, conn: u32, to: [f64; 3], yaw: f32) {
         yaw,
         pitch: 0.0,
         flags: 1,
-        stands: true,
+        vertical: Some(VerticalHit {
+            collision: true,
+            below: true,
+        }),
         floating: false,
         hover_excused: false,
         glide_support: false,

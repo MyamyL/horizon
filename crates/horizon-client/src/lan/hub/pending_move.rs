@@ -69,8 +69,10 @@ pub struct Accepted {
     pub yaw: f32,
     pub pitch: f32,
     pub flags: u8,
-    /// The box rests on something at `to`.
-    pub stands: bool,
+    /// `Entity.verticalCollision` and `verticalCollisionBelow` of the server's move of the
+    /// report, or None when it had no y part and leaves the player's last ones (a server's player
+    /// is not local-authoritative).
+    pub vertical: Option<super::VerticalHit>,
     /// `clientIsFloating`, from this report.
     pub floating: bool,
     /// It hovers, excused until a deadline (`Hub::hover_excused`).
@@ -236,7 +238,7 @@ impl Hub {
             yaw,
             pitch,
             flags,
-            stands,
+            vertical,
             floating,
             hover_excused,
             glide_support,
@@ -252,6 +254,8 @@ impl Hub {
                         .map(|(boundary, _)| boundary),
                     teleport: g.teleport_counter,
                     rests_on_ground: g.rests_on_ground,
+                    vertical_collision: g.vertical_collision,
+                    horizontal_collision: g.horizontal_collision,
                 };
             }
             let boundary = g
@@ -267,14 +271,21 @@ impl Hub {
             g.client_is_floating = floating;
             g.hover_excused = hover_excused;
             g.glide_support = glide_support;
-            // Entity.move's verticalCollisionBelow, which the check above reads of the last move.
-            g.rests_on_ground = stands;
+            // Entity.move's verticalCollision and verticalCollisionBelow (the check above reads
+            // the latter of the last move): a report without a y part leaves them as they were.
+            if let Some(v) = vertical {
+                (g.vertical_collision, g.rests_on_ground) = (v.collision, v.below);
+            }
+            // setOnGroundWithMovement(packet.isOnGround(), packet.horizontalCollision(), ...):
+            // the client's own claim, which the anticheat's ground check never drops.
+            let horizontal = flags & 2 != 0;
+            g.horizontal_collision = horizontal;
             g.accept_move(to);
             // ServerChunkCache.move: its pairs are checked again.
             g.moved = true;
             let moved = [0, 1, 2].map(|k| g.position[k] - g.previous_position[k]);
             let on_ground = flags & 1 != 0;
-            if g.on_ground && !on_ground && moved[1] > 0.0 {
+            if g.on_ground && !on_ground && moved[1] > 0.0 && !g.spectator() {
                 events.push(HostEvent::Jump {
                     conn: g.conn,
                     from: g.previous_position,
@@ -285,8 +296,9 @@ impl Hub {
                 from: g.previous_position,
                 to,
                 on_ground,
-                horizontal_collision: flags & 2 != 0,
-                rests_on_ground: stands,
+                rests_on_ground: g.rests_on_ground,
+                vertical_collision: g.vertical_collision,
+                horizontal_collision: horizontal,
                 boundary,
             });
             g.known_movement = moved;

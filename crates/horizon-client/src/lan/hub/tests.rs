@@ -2024,6 +2024,63 @@ fn a_guest_standing_on_nothing_is_sent_the_blocks_below_it() {
     );
 }
 
+/// `handleMovePlayer`'s `setOnGroundWithMovement(packet.isOnGround(),
+/// packet.horizontalCollision(), ...)`: a guest's `horizontalCollision` is the claim of its last
+/// accepted movement packet, the flags' second bit.
+#[test]
+fn a_guests_horizontal_collision_is_its_last_packets_claim() {
+    const STONE: u32 = 1;
+    let (mut hub, _rx) = hub_with_a_guest();
+    hub.guests.update(0, |g| {
+        g.load_timeout = 0;
+        g.position = [0.5, 64.0, 0.5];
+    });
+    let mut world = floor_at(STONE);
+    tick_guest_move(&mut hub, &mut world, [0.6, 64.0, 0.5], 1 | 2);
+    let guest = &hub.guests[0];
+    assert!(guest.horizontal_collision, "the packet says it hit a wall");
+    assert!(guest.moves.last().is_some_and(|m| m.horizontal_collision));
+    tick_guest_move(&mut hub, &mut world, [0.7, 64.0, 0.5], 1);
+    assert!(
+        !hub.guests[0].horizontal_collision,
+        "the next packet says it hit nothing"
+    );
+}
+
+/// `Entity.move` writes `verticalCollision` and `verticalCollisionBelow` only for a move with a
+/// y part (`Math.abs(delta.y) > 0 || isLocalInstanceAuthoritative()`, and a server's player is
+/// client-authoritative): a level report keeps the guest's last pair, in its body and in its
+/// move record; one that goes up or down sets it again.
+#[test]
+fn a_level_report_keeps_the_guests_vertical_collision() {
+    const STONE: u32 = 1;
+    let (mut hub, _rx) = hub_with_a_guest();
+    hub.guests.update(0, |g| {
+        g.load_timeout = 0;
+        g.position = [0.5, 64.0, 0.5];
+        // The server's move of an earlier report came down onto something.
+        (g.vertical_collision, g.rests_on_ground) = (true, true);
+    });
+    let mut world = floor_at(STONE);
+    tick_guest_move(&mut hub, &mut world, [0.6, 64.0, 0.5], 1);
+    let guest = &hub.guests[0];
+    assert!(
+        guest.vertical_collision && guest.rests_on_ground,
+        "a level walk leaves the pair"
+    );
+    assert!(
+        guest
+            .moves
+            .last()
+            .is_some_and(|m| m.vertical_collision && m.rests_on_ground),
+        "and its record carries the kept pair"
+    );
+    // A small hop nothing stops: the pair is the move's, neither.
+    tick_guest_move(&mut hub, &mut world, [0.6, 64.1, 0.5], 0);
+    let guest = &hub.guests[0];
+    assert!(!guest.vertical_collision && !guest.rests_on_ground);
+}
+
 #[test]
 fn held_network_guests_keep_level_updates_without_including_fake_actors() {
     let (mut hub, rx) = hub_with_a_guest();
@@ -4800,8 +4857,9 @@ fn blatant_setback_discards_unconsumed_movement() {
             from: trusted,
             to: reported,
             on_ground: false,
-            horizontal_collision: false,
             rests_on_ground: false,
+            vertical_collision: false,
+            horizontal_collision: false,
             boundary: None,
         });
         g.moves_from_ground = true;

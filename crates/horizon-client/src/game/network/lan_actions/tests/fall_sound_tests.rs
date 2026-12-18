@@ -28,8 +28,9 @@ fn run(distance: f64, expected: usize) {
                 from: [1.5, 64.0 + distance, 1.5],
                 to: landing.position,
                 on_ground: true,
-                horizontal_collision: false,
                 rests_on_ground: true,
+                vertical_collision: false,
+                horizontal_collision: false,
                 boundary: None,
             });
             let mut motion = PlayerMotion::new(game.motion, Vec3::new(1.5, 64.0, 1.5)).unwrap();

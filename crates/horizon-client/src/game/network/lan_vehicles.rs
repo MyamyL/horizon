@@ -2240,6 +2240,155 @@ mod controller_tests {
         );
     }
 
+    /// handleMoveVehicle's `vehicle.move(PLAYER, delta)` sets the collision
+    /// flags of a horse its guest's client moves, which runs no move of its
+    /// own: `horizontalCollision` with every move, kept by the
+    /// `setOnGroundWithMovement(onGround, movement)` after it, and the vertical
+    /// pair only for a move that goes up or down (the rider's client is the
+    /// horse's authority). A move put back has set them all the same.
+    #[test]
+    #[ignore = "daily"]
+    fn a_guests_horse_driven_into_a_wall_collides() {
+        let root = std::path::PathBuf::from(std::env::var_os("HORIZON_TEST_RESOURCES").unwrap());
+        let settings = Settings::default();
+        let loaded = load_resources(
+            horizon_assets::resource_source::ResourceRoot::directory(root.clone()),
+            Vec::new(),
+            None,
+            &root,
+            &settings,
+            std::time::Instant::now(),
+            false,
+            crate::game::execution_role::ExecutionRole::IntegratedServer,
+            &Progress::new(),
+            &mut |_, _| unreachable!(),
+        )
+        .unwrap();
+        let mut options = Options::parse(std::iter::empty()).unwrap().unwrap();
+        options.resources = root.clone();
+        options.game_dir = Some(
+            std::env::temp_dir().join(format!("horizon-horse-wall-unit-{}", std::process::id())),
+        );
+        options.execution_role = crate::game::execution_role::ExecutionRole::IntegratedServer;
+        let mut game = Game::new(
+            &loaded.resources,
+            loaded.pack,
+            loaded.gui.unwrap(),
+            options,
+            settings,
+            Audio::silent(&horizon_assets::resource_source::ResourceSource::directory(
+                root.clone(),
+            )),
+            None,
+        )
+        .unwrap();
+        game.build_registries();
+        game.set_allow_commands(true);
+        let stone = game
+            .pack
+            .assets
+            .registry
+            .default_state("minecraft:stone")
+            .unwrap()
+            .0;
+        // A stone floor at y 199, and a wall three blocks high at x 4.
+        let mut chunk = Chunk::empty(0, 0);
+        for x in 0..16 {
+            for z in 0..16 {
+                chunk.set(x, 199, z, stone);
+            }
+        }
+        for y in 200..203 {
+            for z in 0..16 {
+                chunk.set(4, y, z, stone);
+            }
+        }
+        game.world.chunks.insert((0, 0), Arc::new(chunk));
+        game.block_ticks
+            .add_empty_chunk(ChunkPos::new(0, 0))
+            .unwrap();
+        assert!(game.run_command("forceload add 0 0"));
+        assert!(game.run_command("summon minecraft:horse 1.5 200 4.5 {NoAI:1b,Tame:1b}"));
+        let horse = game.mobs[0].id;
+        game.mobs[0].extra.set_saddled(true);
+        game.mobs[0].on_ground = true;
+        game.mobs[0].rider = Some(horizon_client::mobs::equine::Rider {
+            client: true,
+            ..Default::default()
+        });
+        game.lan_host(
+            super::super::lan::LanSettings {
+                port: 0,
+                guest_commands: true,
+                force_game_mode: false,
+            },
+            NetConfig {
+                announce: false,
+                ..NetConfig::loopback(0, "horse-wall-test".into(), 3)
+            },
+            HubConfig {
+                default_game_mode: 0,
+                guest_commands: true,
+                force_game_mode: false,
+                hardcore: false,
+                view_distance: 2,
+                simulation_distance: 2,
+                dimension: "minecraft:overworld".into(),
+                allow_flight: false,
+                seed: 0,
+                max_players: 3,
+                integrated: false,
+                levels: Default::default(),
+                level_seeds: Default::default(),
+            },
+        )
+        .unwrap();
+        let (mut rider, _packets) = guest_with_packets(2, 21);
+        (rider.vehicle, rider.vehicle_order) = (Some(horse), 1);
+        game.lan.as_mut().unwrap().hub.guests.push(rider);
+        let drive = |game: &mut Game<'_>, x: f64, y: f64| {
+            game.guest_move_vehicle(
+                2,
+                &play::MoveVehicleRequest {
+                    position: [x, y, 4.5],
+                    yaw: -90.0,
+                    pitch: 0.0,
+                    on_ground: true,
+                },
+            );
+        };
+        // A block east, short of the wall: nothing stops it.
+        drive(&mut game, 2.5, 200.0);
+        assert_eq!(game.mobs[0].position.x, 2.5, "the guest moves the horse");
+        assert!(!game.mobs[0].horizontal_collision);
+        // A block more: the wall stops the horse (1.4 wide) at x 3.3. The box at
+        // the target is in the wall, so the move is put back, its flag set.
+        drive(&mut game, 3.5, 200.0);
+        assert_eq!(game.mobs[0].position.x, 2.5, "the move is put back");
+        assert!(
+            game.mobs[0].horizontal_collision,
+            "the server's move of the horse hit the wall"
+        );
+        assert!(
+            !game.mobs[0].vertical_collision,
+            "a level move leaves the vertical pair"
+        );
+        // Down into the floor: stopped from below, and put back.
+        drive(&mut game, 2.5, 199.9);
+        let m = &game.mobs[0];
+        assert!(!m.horizontal_collision, "nothing stops it on x or z");
+        assert!(m.vertical_collision && m.vertical_collision_below);
+        // A level move back west keeps that pair.
+        drive(&mut game, 2.0, 200.0);
+        let m = &game.mobs[0];
+        assert_eq!(m.position.x, 2.0);
+        assert!(!m.horizontal_collision);
+        assert!(
+            m.vertical_collision && m.vertical_collision_below,
+            "a level move leaves the vertical pair"
+        );
+    }
+
     /// handleMoveVehicle's `handlePlayerKnownMovement(clientDeltaMovement)`: the
     /// move a rider gives its horse is that player's known movement
     /// (`ServerPlayer.getKnownSpeed`), which a spear charge reads as the speed
