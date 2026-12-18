@@ -153,9 +153,11 @@ returns `None` outside an `entity_inside` callback.
 
 `EntityWrite::AddEffect` is a plain `LivingEntity.addEffect`, as a mod block's own `entityInside`
 calls it: it applies on every difficulty, and creative players get it too (a spectator is never
-swept, as `isAffectedByBlocks` says). A part cannot yet reproduce the vanilla wither rose's own
-Peaceful and invulnerable-to-wither checks: the `entity_inside` callback reads neither the level's
-difficulty nor the entity's invulnerability.
+swept, as `isAffectedByBlocks` says). For a mob, the write appends the effect to its active list
+directly rather than through the full add path: an Absorption it gives initializes no absorption
+shield, and the effect expires while the mob's absorption is zero. A part cannot yet reproduce the
+vanilla wither rose's own Peaceful and invulnerable-to-wither checks: the `entity_inside` callback
+reads neither the level's difficulty nor the entity's invulnerability.
 
 ## Storage changes
 
