@@ -996,8 +996,8 @@ pub trait EntitiesBackendMut {
     /// (`reapplyPosition`). For a mob and a player (the server's own player and each guest).
     /// The server's copy is resized, where collision and movement read it. A client is not
     /// sent an arbitrary answer: as with `entity_size`, each side computes its own, so a
-    /// guest's own client takes the answer on its next pose or `minecraft:scale` change (or
-    /// its own call). False for another kind, a stale handle, or on a client.
+    /// guest's own client takes the answer on its next pose or `minecraft:scale` change.
+    /// False for another kind, a stale handle, or on a client.
     #[access(WorldOnly)]
     fn entity_refresh_dimensions(&mut self, entity: EntityRef) -> bool;
     /// Side: server.

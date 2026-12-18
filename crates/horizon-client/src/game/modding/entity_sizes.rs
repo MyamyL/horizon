@@ -368,12 +368,18 @@ impl Game<'_> {
     /// `old_w` by `old_h`. `mob_world_base` borrows the game, so the list is set aside for the
     /// move; it keeps its identity (a `JoinList` moved out and back).
     fn fudge_grown_mob(&mut self, i: usize, old_w: f64, old_h: f64) {
+        let id = self.mobs[i].id;
+        let from = self.mobs[i].position;
         let mut mobs = std::mem::take(&mut self.mobs);
-        {
+        let to = {
             let world = self.mob_world_base(&[]);
             mobs[i].refresh_dimensions_after(&world, old_w, old_h);
-        }
+            mobs[i].position
+        };
         self.mobs = mobs;
+        if to != from {
+            self.entity_section_moved(id, Some([from.x, from.y, from.z]), [to.x, to.y, to.z]);
+        }
     }
 
     /// `refreshDimensions` for the host's own player or a guest: the body's new answer sizes
@@ -1063,6 +1069,26 @@ mod tests {
         }
     }
 
+    type Crossings = Arc<Mutex<Vec<(u32, [i32; 3], [i32; 3], bool)>>>;
+
+    struct Sections(Crossings);
+
+    #[mod_api::__subscriptions]
+    impl Hooks for Sections {
+        fn entity_entering_section(
+            &self,
+            _: mod_api::HostSide<'_>,
+            event: &mut mod_api::EntityEnteringSectionEvent,
+        ) {
+            self.0.lock().unwrap().push((
+                event.entity.id(),
+                event.old_section,
+                event.new_section,
+                event.chunk_changed,
+            ));
+        }
+    }
+
     #[test]
     #[ignore = "daily"]
     fn refresh_dimensions_asks_again_without_a_pose_change() {
@@ -1164,6 +1190,48 @@ mod tests {
                     horizon_core::geometry::Vec3::new(10.0, 66.0, 9.0),
                 );
                 assert!(!mob.bounds().intersects(wall));
+            })
+        });
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn refresh_dimensions_reports_a_grown_mobs_section_crossing() {
+        let size = Arc::new(Mutex::new([0.9, 0.1, 1.3]));
+        let crossings = Crossings::default();
+        let mods = vec![
+            mod_api::ModEntry::new("set_size", Box::new(SetSize(size.clone()))),
+            mod_api::ModEntry::new("sections", Box::new(Sections(crossings.clone()))),
+        ]
+        .into();
+        mod_platform::testing::with_mods(mods, || {
+            with_game(|game| {
+                game.world
+                    .chunks
+                    .insert((0, 0), Arc::new(horizon_client::chunk::Chunk::empty(0, 0)));
+                let id = game
+                    .spawn_mob_spawned(
+                        "cow",
+                        [8.5, 112.3, 8.5],
+                        crate::game::creatures::SpawnSite::Plain,
+                    )
+                    .unwrap();
+                let i = game.mobs.iter().position(|m| m.id == id).unwrap();
+                game.mobs[i].age = 1;
+                game.native_mob_sizes();
+                assert_eq!(game.mobs[i].dims(), wide([0.9, 0.1, 1.3]));
+                assert!(game.native_joins_flush(false, 0));
+                assert!(crossings.lock().unwrap().is_empty());
+                *size.lock().unwrap() = [0.9, 1.4, 1.3];
+                assert!(game.entity_refresh_dimensions(game.entity(id).unwrap()));
+                // Growing from 0.1 to 1.4 high keeps the old centre, so the mob drops from
+                // y 112.3 to 111.65, from section y 7 into section y 6, told at once.
+                let mob = &game.mobs[i];
+                assert!((mob.position.y - 111.65).abs() < 1e-4, "{:?}", mob.position);
+                assert_eq!(
+                    crossings.lock().unwrap().as_slice(),
+                    &[(id, [0, 7, 0], [0, 6, 0], false)]
+                );
             })
         });
     }
