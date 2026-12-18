@@ -310,6 +310,54 @@ fn incoming_reads_each_mobs_own_snapshot_through_one_held_level() {
 
 #[test]
 #[ignore = "daily"]
+fn incoming_reads_a_dirty_max_health_without_withholding_the_snapshot() {
+    let heard = heard(|game| {
+        survival_player(game, 227010);
+        let player = game.player.as_mut().unwrap();
+        // A modifier that leaves the instance dirty, as an equipment or effect change does
+        // before its first vanilla read recomputes it.
+        player
+            .set_modifier_unclamped("minecraft:max_health", "test:boost", 4.0, "add_value", true)
+            .unwrap();
+        assert_eq!(
+            player.attributes.clean_value_of("minecraft:max_health"),
+            None
+        );
+        assert!(game.hurt_player_from(1.0, None, "minecraft:generic", Some(None), false));
+        assert_eq!(game.player.as_ref().unwrap().health.health(), 19.0);
+    });
+    assert_eq!(heard.hit_entities, [(227010, Some((227010, 20.0, 24.0)))]);
+}
+
+#[test]
+#[ignore = "daily"]
+fn incoming_reads_a_starving_players_snapshot() {
+    let heard = heard(|game| {
+        survival_player(game, 227011);
+        let rules = game.world.health_rules;
+        let player = game.player.as_mut().unwrap();
+        player.set_health(10.0, false).unwrap();
+        player.health.food.food = 0;
+        player.health.food.saturation = 0.0;
+        player.health.food.exhaustion = 0.0;
+        // The empty bar's next tick is the 80th, which starves.
+        player.health.food.timer = 79;
+        player.health.hurt.cooldown = 0;
+        player
+            .food_tick(
+                &game.loop_context,
+                damage_level_of!(game),
+                &game.health_resources,
+                rules,
+            )
+            .unwrap();
+        assert_eq!(player.health.health(), 9.0);
+    });
+    assert_eq!(heard.hit_entities, [(227011, Some((227011, 10.0, 20.0)))]);
+}
+
+#[test]
+#[ignore = "daily"]
 fn pre_sets_the_health_lost_and_the_last_hurt_the_cooldown_compares() {
     let heard = heard(|game| {
         let mut pig = mob(game, 225003, "minecraft:pig");

@@ -154,8 +154,7 @@ pub trait LevelHost {
     /// to decide a hit from the victim's own state in the same tick, for example to scale
     /// damage by its health fraction. `None` in every other hook, the other damage hooks
     /// (`living_damage_pre`, `living_damage_post`, `living_knockback` and the rest) and
-    /// block callbacks included, and in an incoming hit on a player whose maximum health
-    /// changed and is not yet recomputed.
+    /// block callbacks included.
     fn hit_entity(&self) -> Option<HitEntity> {
         None
     }

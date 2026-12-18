@@ -1160,10 +1160,14 @@ impl PlayerMotion {
     }
     /// The hurt entity's read-only snapshot for a damage hook's level host
     /// (`LevelHost::hit_entity`): the player's id, position, health, maximum health,
-    /// absorption and whether it is alive. None while the maximum health cannot be
-    /// read without recomputing a dirty attribute instance.
+    /// absorption and whether it is alive. None only when the player has no
+    /// maximum-health attribute. The maximum health is computed even when its instance
+    /// is dirty, without clearing the dirty flag or updating its cache.
     pub(crate) fn hit_entity(&self) -> Option<mod_api::HitEntity> {
-        let max_health = self.attributes.clean_value_of("minecraft:max_health")? as f32;
+        let max_health = self
+            .attributes
+            .computed_value_of("minecraft:max_health")
+            .ok()? as f32;
         Some(mod_api::HitEntity::new(
             self.entity_id,
             self.position,
@@ -1469,8 +1473,7 @@ impl PlayerMotion {
             .ok_or("unknown resident damage source")?;
         let victim = self.victim();
         // The level does not own a player's entity, so its hit hands the incoming hook
-        // the hurt entity's snapshot itself, taken by the incoming check. None (a dirty
-        // maximum health) leaves the hit without one.
+        // the hurt entity's snapshot itself, taken by the incoming check.
         let hit_entity = if level.hears_incoming_damage() {
             self.hit_entity()
         } else {

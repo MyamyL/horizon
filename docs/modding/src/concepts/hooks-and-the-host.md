@@ -226,7 +226,7 @@ listener can decide the hit on the victim's own state without queueing it to a l
 the damage by its health fraction, read `hit_entity()`, then change `event.container` as usual.
 Only that hook reads it, and only for its call in progress: `hit_entity()` is `None` in every other hook,
 the other damage hooks (`living_damage_pre`, `living_damage_post`, `living_knockback` and the rest)
-and block callbacks included, and in an incoming hit on a player whose maximum health changed and is not yet recomputed.
+and block callbacks included.
 
 Outside a write, a `LevelRef` plays level events, and their global form for every player on the server
 ([Playing level events](../how-to/world/level-events.md)).
