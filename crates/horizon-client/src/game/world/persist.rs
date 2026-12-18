@@ -1671,10 +1671,13 @@ impl Game<'_> {
     /// `PlayerList.remove`: the root vehicle and its passengers leave the
     /// world with the player (`setRemoved(UNLOADED_WITH_PLAYER)`).
     pub(super) fn remove_vehicle_tree(&mut self, root: u32) {
+        self.remove_vehicle_tree_for(root, mod_api::LeaveReason::UnloadedWithPlayer);
+    }
+    /// The vehicle tree at `root` leaves the level for `reason`.
+    pub(super) fn remove_vehicle_tree_for(&mut self, root: u32, reason: mod_api::LeaveReason) {
         let gone = self.vehicle_tree_ids(root);
-        // It leaves the level with the player (`UNLOADED_WITH_PLAYER`).
         for &id in &gone {
-            self.note_leave(id, mod_api::LeaveReason::UnloadedWithPlayer, None);
+            self.note_leave(id, reason, None);
         }
         self.mobs.retain(|m| !gone.contains(&m.id));
         self.persist.off_level.retain(|id, _| !gone.contains(id));
@@ -1820,7 +1823,7 @@ impl Game<'_> {
                     for id in self.vehicle_tree_ids(root_id) {
                         self.score_destroyed_vehicle_once(id);
                     }
-                    self.remove_vehicle_tree(root_id);
+                    self.remove_vehicle_tree_for(root_id, mod_api::LeaveReason::Discarded);
                     SavedVehicle::Discarded
                 }
                 None => SavedVehicle::Retry,

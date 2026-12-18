@@ -569,7 +569,8 @@ impl Game<'_> {
     /// Remembers that announced entity `id` leaves for `reason`, and an item
     /// entity's stack when `stack` is given (or, without it, the stack the
     /// level still holds for it), for its leave. Nothing is remembered for an
-    /// entity no join announced, or after its leave was told.
+    /// entity no join announced, or after its leave was told; a reason or
+    /// stack already remembered stays.
     pub(in crate::game) fn note_leave(
         &mut self,
         id: u32,
@@ -584,7 +585,7 @@ impl Game<'_> {
         {
             return;
         }
-        self.persist.leave_reasons.insert(id, reason);
+        self.persist.leave_reasons.entry(id).or_insert(reason);
         let stack = stack.cloned().or_else(|| {
             self.dropped
                 .iter()
@@ -592,7 +593,7 @@ impl Game<'_> {
                 .map(|e| e.stack.clone())
         });
         if let Some(stack) = stack.filter(|stack| !stack.is_empty()) {
-            self.persist.leave_items.insert(id, stack);
+            self.persist.leave_items.entry(id).or_insert(stack);
         }
     }
     /// Entity `id` has left the level for `reason`: told once, if mods were

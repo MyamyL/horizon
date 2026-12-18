@@ -96,5 +96,6 @@ A listener that respawns a special item which burned or fell into the void there
 `reason.should_destroy()`, and a custom mob's despawn logic runs only then, not for an
 `UnloadedToChunk` sweep. `stack` carries the item entity's stack (item id, count and components)
 when it was carrying one, and is `None` for every other kind, or for an item entity with no stack.
-Inside a transaction the leave is told at the root commit, as for `entity_join_level`; an aborted
-transaction tells nothing.
+Inside a transaction opened in the entity's own level, the leave is told at the root commit, as
+for `entity_join_level`; an aborted transaction tells nothing. An entity in another level leaves at
+once, and an abort does not restore it.

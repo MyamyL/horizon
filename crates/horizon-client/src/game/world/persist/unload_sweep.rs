@@ -19,7 +19,13 @@ impl Game<'_> {
             }
             keep
         });
-        self.crystals.retain(|c| !gone(c.position));
+        self.crystals.retain(|c| {
+            let keep = !gone(c.position);
+            if !keep {
+                removed.push(c.id);
+            }
+            keep
+        });
         self.ominous_spawners.retain(|s| {
             let keep = !gone(Vec3::new(s.position[0], s.position[1], s.position[2]));
             if !keep {
@@ -27,7 +33,13 @@ impl Game<'_> {
             }
             keep
         });
-        if self.dragon.as_ref().is_some_and(|d| gone(d.position)) {
+        if let Some(id) = self
+            .dragon
+            .as_ref()
+            .filter(|d| gone(d.position))
+            .map(|d| d.id)
+        {
+            removed.push(id);
             self.discard_resident_dragon();
         }
         self.carts.retain(|c| {
@@ -155,7 +167,13 @@ impl Game<'_> {
             }
             keep
         });
-        self.orbs.retain(|o| !gone(o.position));
+        self.orbs.retain(|o| {
+            let keep = !gone(o.position);
+            if !keep {
+                removed.push(o.id);
+            }
+            keep
+        });
         // Unloaded with their chunk: PersistentEntitySectionManager.stopTracking,
         // with `RemovalReason.UNLOADED_TO_CHUNK` for every entity that leaves here.
         for id in &removed {
@@ -171,10 +189,34 @@ impl Game<'_> {
             }
             keep
         });
-        self.falling.retain(|f| !gone(f.position));
-        self.rockets.retain(|r| !gone(r.position));
-        self.tridents.retain(|t| !gone(t.position));
-        self.tnts.retain(|t| !gone(t.position));
+        self.falling.retain(|f| {
+            let keep = !gone(f.position);
+            if !keep {
+                removed.push(f.id);
+            }
+            keep
+        });
+        self.rockets.retain(|r| {
+            let keep = !gone(r.position);
+            if !keep {
+                removed.push(r.id);
+            }
+            keep
+        });
+        self.tridents.retain(|t| {
+            let keep = !gone(t.position);
+            if !keep {
+                removed.push(t.id);
+            }
+            keep
+        });
+        self.tnts.retain(|t| {
+            let keep = !gone(t.position);
+            if !keep {
+                removed.push(t.id);
+            }
+            keep
+        });
         // A general row leaves with its chunk, its riders with it: a rider's
         // record saved inside its root's, a rider goes when its root's chunk
         // goes and stays while the root stays, whatever its own position.
