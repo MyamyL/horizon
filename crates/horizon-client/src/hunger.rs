@@ -285,6 +285,7 @@ impl FoodWorld for TickWorld<'_> {
             can_harm_player: true,
             entity: self.entity,
             victim: self.victim,
+            hit_entity: None,
             causing: 0,
             invulnerable: self.invulnerable,
             permanently_invulnerable: false,

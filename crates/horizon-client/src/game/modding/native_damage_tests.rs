@@ -16,6 +16,8 @@ use std::sync::{Arc, Mutex};
 
 /// What the probe heard: Pre's entity, original damage, new damage and armor's reduction, and
 /// Post's health damage, then its entity, health damage, absorption reduction and blocked damage.
+/// `hit_entities` is each incoming hit's entity and the id, health and maximum health its level
+/// host's `hit_entity()` read.
 #[derive(Debug, Default, PartialEq)]
 struct Heard {
     pre: Vec<(i32, f32, f32, f32)>,
@@ -23,6 +25,7 @@ struct Heard {
     post_values: Vec<(i32, f32, f32, f32)>,
     sources: Vec<HitSource>,
     side_effects: Vec<(i32, bool)>,
+    hit_entities: Vec<(i32, Option<(i32, f32, f32)>)>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -52,15 +55,32 @@ struct Probe(Arc<Mutex<Heard>>);
 impl Hooks for Probe {
     fn living_incoming_damage(
         &self,
-        _: &mut dyn LevelRandomHost,
+        level: &mut dyn LevelRandomHost,
         event: &mut LivingIncomingDamageEvent<'_>,
     ) -> mod_api::Flow {
         self.0
             .lock()
             .unwrap()
             .source("incoming", event.entity, event.source);
+        let hit = level
+            .hit_entity()
+            .map(|hit| (hit.id, hit.health, hit.max_health));
+        self.0
+            .lock()
+            .unwrap()
+            .hit_entities
+            .push((event.entity, hit));
         if event.entity == 225001 {
             event.container.set_new_damage(4.0);
+        }
+        if event.entity == 225020 {
+            // Scale the hit by the hurt entity's own health fraction, read from the hit's
+            // level host in the same tick.
+            if let Some(hit) = level.hit_entity() {
+                let fraction = hit.health / hit.max_health;
+                let scaled = event.container.new_damage() * fraction;
+                event.container.set_new_damage(scaled);
+            }
         }
         mod_api::Flow::Continue
     }
@@ -247,6 +267,45 @@ fn the_original_damage_is_the_hit_before_the_incoming_hook() {
     });
     assert_eq!(heard.pre, [(225001, 10.0, 4.0, 0.0)]);
     assert_eq!(heard.post, [(225001, 4.0)]);
+}
+
+#[test]
+#[ignore = "daily"]
+fn incoming_reads_the_hurt_entity_health_fraction_in_the_same_tick() {
+    heard(|game| {
+        let mut pig = mob(game, 225020, "minecraft:pig");
+        // A pig's maximum health is 10; half of it scales the 4.0 hit to 2.0.
+        pig.health = 5.0;
+        assert!(pig.damage(damage_level_of!(game), 4.0, Damage::of(DamageKind::Generic)));
+        assert_eq!(pig.health, 3.0);
+    });
+}
+
+/// One level held across two mobs' hits, as the mob tick holds one for its whole loop: each
+/// incoming listener reads its own mob, and the level keeps no snapshot for what comes after.
+#[test]
+#[ignore = "daily"]
+fn incoming_reads_each_mobs_own_snapshot_through_one_held_level() {
+    let heard = heard(|game| {
+        let mut pig = mob(game, 225021, "minecraft:pig");
+        pig.health = 7.0;
+        let mut chicken = mob(game, 225022, "minecraft:chicken");
+        chicken.health = 3.0;
+        let level = damage_level_of!(game);
+        let source = Damage::of(DamageKind::Generic);
+        assert!(pig.damage(level, 1.0, source));
+        assert!(chicken.damage(level, 1.0, source));
+        // No hit leaves its snapshot on the held level for a later hook or block callback.
+        assert_eq!(level.hit_entity(), None);
+    });
+    // A pig's maximum health is 10 and a chicken's 4.
+    assert_eq!(
+        heard.hit_entities,
+        [
+            (225021, Some((225021, 7.0, 10.0))),
+            (225022, Some((225022, 3.0, 4.0)))
+        ]
+    );
 }
 
 #[test]
