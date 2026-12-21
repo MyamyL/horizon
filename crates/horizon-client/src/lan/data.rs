@@ -1118,13 +1118,6 @@ impl SyncData {
                     entries.push(((ns.to_owned(), p.to_owned()), v, true));
                 }
             }
-            if *key == "minecraft:world_clock" {
-                // A mod's level with a held time runs on a clock of its own; no client has it.
-                mod_world_clocks(
-                    horizon_world::worldgen::overrides::mod_dimensions(),
-                    &mut entries,
-                );
-            }
             condition_filter::filter(
                 &mut entries,
                 damage_entries.is_some(),

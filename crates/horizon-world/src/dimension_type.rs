@@ -466,8 +466,8 @@ impl DimensionFacts {
         // its own clock, named after the type.
         let fixed_time = json["fixed_time"].as_i64();
         let default_clock = match fixed_time {
-            Some(_) if default_clock.is_none() => Some(id.to_owned()),
-            _ => default_clock,
+            Some(_) => Some(Self::held_clock(default_clock.as_deref(), id)),
+            None => default_clock,
         };
         Ok(Self {
             id: id.to_owned(),
@@ -645,18 +645,22 @@ impl DimensionFacts {
                 Value::Object(o) => o.get("id").and_then(Value::as_str),
                 _ => None,
             };
-            // The held time is read from a clock the type names, or one of its own; the base's
-            // clock (the Overworld's) is shared with other levels and never held.
-            out.default_clock = match named {
-                Some(clock) => Some(clock.to_owned()),
-                None => Some(out.id.clone()),
-            };
+            out.default_clock = Some(Self::held_clock(named, &out.id));
         }
         Ok(out)
     }
 
     pub fn has_timeline(&self, id: &str) -> bool {
         self.timelines.iter().any(|t| t == id)
+    }
+
+    /// The clock a held time stands on: the one the type names, or one of its own. The
+    /// Overworld's and the End's are shared with other levels, so they are never held.
+    fn held_clock(named: Option<&str>, id: &str) -> String {
+        match named {
+            Some("minecraft:overworld" | "minecraft:the_end") | None => id.to_owned(),
+            Some(clock) => clock.to_owned(),
+        }
     }
 
     /// The time the level clock `clock` is held at, when a level's dimension type names it as
@@ -1013,6 +1017,11 @@ mod level_type_tests {
         }));
         assert_eq!(morning.fixed_time, Some(7500));
         assert_eq!(morning.default_clock.as_deref(), Some("test:clock"));
+        // A shared clock is never held: the level runs on its own.
+        let shared = with(serde_json::json!({
+            "fixed_time": 6000, "default_clock": "minecraft:overworld",
+        }));
+        assert_eq!(shared.default_clock.as_deref(), Some("test:noon"));
         // A type that names neither keeps the base's time and clock.
         let plain = with(serde_json::json!({}));
         assert_eq!(plain.fixed_time, None);

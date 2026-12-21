@@ -437,14 +437,17 @@ impl Game<'_> {
         }
         let dim = Dim::from_id(level.dimension_id());
         let facts = self.dimension_type_of(dim);
-        // A level whose type holds its time answers it: nothing can set it.
-        if facts.default_clock.is_none() || facts.fixed_time.is_some() {
+        if facts.default_clock.is_none() {
             return false;
         }
         let clock = self.level_clock_name(dim);
         let total = self.command_clock_time(&clock);
         if total == time {
             return true;
+        }
+        // A level whose type holds its time answers it: nothing can set another.
+        if facts.fixed_time.is_some() {
+            return false;
         }
         let mut cancel = false;
         self.native_time_skip(level.dimension_id(), total, time, "mod", &mut cancel);

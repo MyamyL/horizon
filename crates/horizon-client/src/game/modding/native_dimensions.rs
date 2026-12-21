@@ -837,6 +837,8 @@ mod tests {
                 assert_eq!(facts.fixed_time, Some(18_000));
                 assert!(facts.has_fixed_time);
                 assert_eq!(level.clock_time(game), Some(18_000));
+                // the sky's timelines name the Overworld's clock, yet read the held midnight
+                assert_eq!(game.sky_darken_in(&game.world, pocket), 11);
                 let before = overworld.day_time(game).unwrap();
 
                 assert!(game.run_command("time add 1000"));
