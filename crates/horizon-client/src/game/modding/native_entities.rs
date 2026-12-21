@@ -1216,6 +1216,7 @@ mod tests {
                     fall_distance: 0.0,
                     owner: None,
                     guest: None,
+                    primer: None,
                     no_gravity: false,
                     power: 4.0,
                     used_portal: false,
