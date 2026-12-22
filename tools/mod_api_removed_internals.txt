@@ -674,3 +674,6 @@ horizon_client_lib::multiplayer::valid_icon  kind=fn  #18759
 # A blast's collider table is a lazily read bit mask per column (`ColumnMask`), not a summed volume built up front.
 horizon_client::game::combat::AirMemo::built  kind=field  #26085
 horizon_core::geometry::summed_volume::SummedVolume  kind=struct  #26085
+
+# A waiting removal of a non-mob entity also keeps why it left.
+horizon_client::game::transactions::entities::Removal::Other::0  kind=field  #25162
