@@ -86,7 +86,7 @@ fn dimension_type(level_id: &str, settings: &DimensionSettings) -> Value {
         // 26.3's type has no value: the level's time stands still by holding a clock of its
         // own at it, so a level with a held time follows that clock, not the Overworld's.
         json["has_fixed_time"] = json!(true);
-        json["fixed_time"] = json!(time);
+        json["horizon"]["fixed_time"] = json!(time);
         json["default_clock"] = json!(level_id);
     }
     json
@@ -1107,7 +1107,7 @@ mod rule_tests {
         assert_eq!(settings.invalid_field(), None);
         let json = dimension_type("test:fixed", &settings);
         assert_eq!(json["has_fixed_time"], true);
-        assert_eq!(json["fixed_time"], 7500);
+        assert_eq!(json["horizon"]["fixed_time"], 7500);
         assert_eq!(json["default_clock"], "test:fixed");
         let facts =
             DimensionFacts::patched(DimensionFacts::overworld(), "test:fixed", &json).unwrap();

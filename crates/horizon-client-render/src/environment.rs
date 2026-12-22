@@ -32,9 +32,9 @@ pub struct Environment {
     held: Option<i64>,
 }
 
-/// A dimension type's `fixed_time`, if it names one.
+/// A dimension type's `horizon.fixed_time`, if it names one.
 fn fixed_time_of(json: &Json) -> Option<i64> {
-    json["fixed_time"].as_i64()
+    json["horizon"]["fixed_time"].as_i64()
 }
 
 /// The dimension types (their `attributes` and `timelines`) of the levels a mod or a data pack

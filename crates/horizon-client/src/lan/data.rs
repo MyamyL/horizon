@@ -700,7 +700,7 @@ fn mod_world_clocks(
         let Ok(fields) = serde_json::from_str::<Value>(&dimension.dimension_type) else {
             continue;
         };
-        if fields.get("fixed_time").and_then(Value::as_i64).is_none() {
+        if fields["horizon"]["fixed_time"].as_i64().is_none() {
             continue;
         }
         let named = match &fields["default_clock"] {
@@ -2714,7 +2714,7 @@ mod tests {
             &[
                 dimension(
                     "test:noon",
-                    r#"{"fixed_time":6000,"default_clock":"test:noon"}"#,
+                    r#"{"horizon":{"fixed_time":6000},"default_clock":"test:noon"}"#,
                 ),
                 dimension("test:plain", r#"{"has_fixed_time":true}"#),
             ],
