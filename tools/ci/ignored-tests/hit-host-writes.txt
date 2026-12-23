@@ -4,3 +4,4 @@ horizon-client game::native_hit_writes_tests::a_canceled_hit_keeps_what_its_hook
 horizon-client game::native_hit_writes_tests::a_canceled_hit_on_a_player_applies_what_its_hook_wrote lib daily resources
 horizon-client game::native_hit_writes_tests::a_hit_on_a_player_applies_what_its_incoming_hook_wrote lib daily resources
 horizon-client game::native_hit_writes_tests::a_landed_hits_writes_reach_the_attacking_player lib daily resources
+horizon-client game::native_hit_writes_tests::a_starving_player_gets_what_the_hook_wrote lib daily resources

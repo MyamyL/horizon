@@ -1611,7 +1611,7 @@ impl PlayerMotion {
             self.wake_pending = true;
         }
         // The two halves of a hit may run on levels of their own: take each one's writes.
-        self.apply_hit_writes(level.take_hit_writes());
+        self.apply_hit_writes(level);
         Ok(result)
     }
     /// Whether `set_health(value, false)` would change nothing: the health already holds exactly `value`
