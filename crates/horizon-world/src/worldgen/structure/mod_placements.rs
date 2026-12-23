@@ -104,7 +104,8 @@ impl Placed {
             })
             .map_err(|e| DecodeError::Registry(format!("structure placement type {id}: {e}")))
     }
-    /// Ask for the list, once. Every question below is asked after this.
+    /// Ask for the list, once, for a set the dimension can generate. Every question about such a
+    /// set comes after this.
     pub(super) fn list(&self, set: PlacedSet<'_>, biomes: &mut BiomeAt<'_>) {
         self.listed
             .get_or_init(|| self.placement.chunks(set, biomes));
@@ -116,9 +117,10 @@ impl Placed {
     pub(super) fn holds(&self, set: PlacedSet<'_>, chunk: ChunkPos) -> bool {
         match self.listed.get() {
             Some(Some(chunks)) => chunks.contains(&chunk),
-            Some(None) => self.placement.is_placement_chunk(set, chunk),
-            // A set the dimension can't generate is never asked to list, and has no starts.
-            None => false,
+            // A set the dimension can't generate is never asked to list, as vanilla makes no
+            // rings for one. An exclusion zone still asks about its chunks
+            // (`hasStructureChunkInRange`).
+            Some(None) | None => self.placement.is_placement_chunk(set, chunk),
         }
     }
 }

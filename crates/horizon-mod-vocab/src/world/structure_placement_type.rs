@@ -63,8 +63,9 @@ pub trait StructurePlacementType: Send + Sync + 'static {
     }
     /// `StructurePlacement.isPlacementChunk`: whether the set may start in `chunk`. Asked for
     /// each generated chunk, and for each chunk of an exclusion zone around one, only when
-    /// [`chunks`](Self::chunks) answered `None`. `/locate` does not find these sets, as
-    /// vanilla's search knows only its own placement types.
+    /// [`chunks`](Self::chunks) answered `None`, or was not asked: the dimension has no biome for
+    /// the set, and only another set's exclusion zone looks at it. `/locate` does not find these
+    /// sets, as vanilla's search knows only its own placement types.
     fn is_placement_chunk(&self, _set: &StructurePlacementSet<'_>, _chunk: ChunkPos) -> bool {
         false
     }

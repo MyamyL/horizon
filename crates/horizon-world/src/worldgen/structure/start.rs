@@ -2780,11 +2780,7 @@ mod tests {
             )
         }
         fn is_placement_chunk(&self, _: PlacedSet<'_>, chunk: ChunkPos) -> bool {
-            assert!(
-                !self.listed,
-                "a placement that listed its chunks is not asked"
-            );
-            chunk.x % self.every == 0 && chunk.z % self.every == 0
+            !self.listed && chunk.x % self.every == 0 && chunk.z % self.every == 0
         }
     }
     fn grid(name: &str, placement: Value) -> StructureSet {
@@ -2818,10 +2814,8 @@ mod tests {
         let at = |r: &StructureRegistry, set: usize, x, z| {
             r.is_structure_chunk(&r.sets[set], 77, x, z, &rings)
         };
-        assert!(
-            !at(&r, 0, 8, 8),
-            "nothing starts before the sets are listed"
-        );
+        // Before the lists, as a set the dimension can't generate stays.
+        assert!(at(&r, 0, 8, 8) && !at(&r, 0, 8, 1) && !at(&r, 1, 8, 8));
         r.list_mod_placements(&[0, 1, 2, 3], 77, &mut |_| Some("minecraft:plains".into()));
 
         assert!(at(&r, 0, 8, -16) && at(&r, 0, 800, 0) && !at(&r, 0, 8, 1));
@@ -2839,6 +2833,26 @@ mod tests {
         // Asked once: a later answer about the biomes doesn't change the list.
         r.list_mod_placements(&[1], 77, &mut |_| None);
         assert!(at(&r, 1, 8, 8));
+    }
+
+    /// A set the dimension can't generate is not asked for its list, but another set's exclusion
+    /// zone still finds the chunks it decides one by one, as it finds a random spread's.
+    #[test]
+    fn an_exclusion_zone_finds_a_mod_set_the_dimension_cannot_generate() {
+        let mut r = registry(&[], &[]);
+        r.sets = vec![
+            grid("t:elsewhere", json!({"every": 8, "salt": 5})),
+            grid(
+                "t:avoids",
+                json!({"every": 1, "salt": 5,
+                    "exclusion_zone": {"other_set": "t:elsewhere", "chunk_count": 2}}),
+            ),
+        ];
+        r.list_mod_placements(&[1], 77, &mut |_| Some("minecraft:plains".into()));
+        let rings = Rings::new();
+        let at = |x, z| r.is_structure_chunk(&r.sets[1], 77, x, z, &rings);
+        assert!(!at(10, 10) && !at(8, 8));
+        assert!(at(11, 8));
     }
 
     /// A config the type refuses refuses the set, naming the type; an unknown type places nothing.
