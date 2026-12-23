@@ -377,12 +377,14 @@ impl Game<'_> {
     /// Builds the local player's body model from the player's position and type when it is not
     /// there yet, with the same initial body yaw as `tick_player_model`.
     fn ensure_local_player_model(&mut self) -> bool {
-        if self.player_model.is_some() {
-            return true;
-        }
+        // Reconfiguration removes the player before its unload hook runs: a model left over
+        // from then is not the local player's.
         let Some(p) = self.player.as_ref() else {
             return false;
         };
+        if self.player_model.is_some() {
+            return true;
+        }
         let Some(kind) = self.res.player_type().clone() else {
             return false;
         };
@@ -2011,6 +2013,14 @@ pub(super) mod tests {
             assert_eq!((model.head_yaw, model.previous_head_yaw), (77.0, 66.0));
             assert_eq!(game.yaw, 15.0, "the view yaw is untouched");
             assert_eq!(game.pitch, -30.0, "the view pitch is untouched");
+
+            let player = game.local_player().unwrap();
+            game.player = None;
+            assert!(
+                matches!(game.player_set_body_yaw(player, 1.0), Ok(false)),
+                "a model left without its player is not written"
+            );
+            assert_eq!(game.player_model.as_ref().unwrap().body_yaw, 395.5);
         });
     }
 
