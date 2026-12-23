@@ -356,11 +356,8 @@ impl Game<'_> {
         if !(yaw.is_finite() && pitch.is_finite()) {
             return Err(mod_api::LocalRotationError::NotFinite);
         }
+        self.local_player_model()?.previous_head_pitch = pitch;
         self.rope_rot_old = (yaw, pitch);
-        self.ensure_local_player_model();
-        if let Some(model) = self.player_model.as_mut() {
-            model.previous_head_pitch = pitch;
-        }
         Ok(())
     }
 
@@ -393,6 +390,8 @@ impl Game<'_> {
         m.body_yaw = 0.0;
         m.previous_body_yaw = 0.0;
         m.head_pitch = self.pitch;
+        // The view turns from its own previous pitch, not from level, on the first frame.
+        m.previous_head_pitch = self.rope_rot_old.1;
         if let Some(mount) = self
             .riding
             .and_then(|id| self.mobs.iter().find(|mob| mob.id == id))
@@ -402,6 +401,16 @@ impl Game<'_> {
         }
         self.player_model = Some(m);
         true
+    }
+
+    /// The local player's body model, built when it is not there yet; `NoWorld` when it cannot be.
+    fn local_player_model(
+        &mut self,
+    ) -> Result<&mut horizon_client::mobs::Mob, mod_api::LocalRotationError> {
+        self.ensure_local_player_model();
+        self.player_model
+            .as_mut()
+            .ok_or(mod_api::LocalRotationError::NoWorld)
     }
 
     /// Sets the local player's head yaw (`Entity.setYHeadRot`) without wrapping or touching the
@@ -414,10 +423,7 @@ impl Game<'_> {
         if !yaw.is_finite() {
             return Err(mod_api::LocalRotationError::NotFinite);
         }
-        self.ensure_local_player_model();
-        if let Some(model) = self.player_model.as_mut() {
-            model.head_yaw = yaw;
-        }
+        self.local_player_model()?.head_yaw = yaw;
         Ok(())
     }
 
@@ -431,10 +437,7 @@ impl Game<'_> {
         if !yaw.is_finite() {
             return Err(mod_api::LocalRotationError::NotFinite);
         }
-        self.ensure_local_player_model();
-        if let Some(model) = self.player_model.as_mut() {
-            model.previous_head_yaw = yaw;
-        }
+        self.local_player_model()?.previous_head_yaw = yaw;
         Ok(())
     }
 
@@ -448,10 +451,7 @@ impl Game<'_> {
         if !yaw.is_finite() {
             return Err(mod_api::LocalRotationError::NotFinite);
         }
-        self.ensure_local_player_model();
-        if let Some(model) = self.player_model.as_mut() {
-            model.body_yaw = yaw;
-        }
+        self.local_player_model()?.body_yaw = yaw;
         Ok(())
     }
 
@@ -465,10 +465,7 @@ impl Game<'_> {
         if !yaw.is_finite() {
             return Err(mod_api::LocalRotationError::NotFinite);
         }
-        self.ensure_local_player_model();
-        if let Some(model) = self.player_model.as_mut() {
-            model.previous_body_yaw = yaw;
-        }
+        self.local_player_model()?.previous_body_yaw = yaw;
         Ok(())
     }
 
@@ -1962,6 +1959,21 @@ pub(super) mod tests {
             game.pitch = -30.0;
             game.rope_rot_old = (1.0, 2.0);
             assert_eq!(game.local_body_yaw(), Some([0.0, 0.0]));
+
+            // Each yaw setter may be the one that builds the model: the pitch the view turns
+            // from is kept.
+            for set in [
+                super::Game::set_local_head_yaw,
+                super::Game::set_local_head_yaw_previous,
+                super::Game::set_local_body_yaw,
+                super::Game::set_local_body_yaw_previous,
+            ] {
+                game.player_model = None;
+                assert_eq!(set(game, 5.0), Ok(()));
+                let model = game.player_model.as_ref().unwrap();
+                assert_eq!((model.previous_head_pitch, model.head_pitch), (2.0, -30.0));
+            }
+            game.player_model = None;
 
             assert_eq!(game.set_local_rotation_previous(100.0, -12.0), Ok(()));
             assert_eq!(game.rope_rot_old, (100.0, -12.0));
