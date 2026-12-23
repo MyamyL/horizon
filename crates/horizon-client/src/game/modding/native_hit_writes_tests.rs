@@ -1,5 +1,6 @@
 //! What a damage hook writes through `HitHost` reaches the world: on a canceled hit, on a hit
-//! on a server player, and on players who are not the one being hurt.
+//! on a server player, and on players who are not the one being hurt. A push of the victim comes
+//! before the hit's own knockback.
 #![cfg(test)]
 use super::Game;
 use super::native_entity_refs::tests::with_game;
@@ -19,9 +20,9 @@ use std::sync::mpsc::Receiver;
 const MOB: u32 = 101;
 const GUEST: u32 = 21;
 const AT: [f64; 3] = [1.5, 64.0, 1.5];
+const PUSH: [f64; 3] = [0.5, 0.75, -0.25];
 
-/// Pushes the victim up, throws the attacker back, gives both a hidden effect and plays a
-/// sound; then cancels the hit, or lets it land.
+/// Pushes the victim, throws an attacker back, gives both a hidden effect and plays a sound; then cancels the hit, or lets it land.
 struct Writer {
     cancel: bool,
 }
@@ -35,7 +36,7 @@ impl Hooks for Writer {
     ) -> Flow {
         let hit = level.hit().expect("the hit host is lent");
         let victim = hit.victim().expect("victim").entity();
-        let causing = hit.causing().expect("attacker").entity();
+        let causing = hit.causing().map(|attacker| attacker.entity());
         let effect = ActiveEffect::from(mod_api::__private::built::ActiveEffect {
             id: mod_api::__private::effect_key("minecraft:speed").unwrap(),
             duration: 40,
@@ -49,10 +50,12 @@ impl Hooks for Writer {
         assert!(!host.entity_push(stale, [0.0, 9.0, 0.0]));
         assert!(!host.entity_push(victim, [0.0, f64::NAN, 0.0]));
         assert!(!host.level_play_sound("No sound", AT, SoundSource::Players, 1.0, 1.0));
-        assert!(host.entity_push(victim, [0.0, 0.75, 0.0]));
-        assert!(host.entity_set_velocity(causing, [0.0, 0.5, -1.0]));
+        assert!(host.entity_push(victim, PUSH));
         assert!(host.living_add_effect(LivingRef::new(victim), &effect));
-        assert!(host.living_add_effect(LivingRef::new(causing), &effect));
+        if let Some(causing) = causing {
+            assert!(host.entity_set_velocity(causing, [0.0, 0.5, -1.0]));
+            assert!(host.living_add_effect(LivingRef::new(causing), &effect));
+        }
         assert!(host.level_play_sound(
             "minecraft:entity.player.burp",
             AT,
@@ -146,6 +149,22 @@ fn hidden_speed(game: &Game<'_>) -> (bool, bool) {
     )
 }
 
+/// A victim at rest in the air, pushed by the hook and then, when the hit lands, knocked back:
+/// `LivingEntity.knockback` halves what it was moving at and adds 0.4 along `away`, on X.
+fn assert_pushed(velocity: Vec3, knocked: bool, away: f64) {
+    let [x, y, z] = PUSH;
+    let want = if knocked {
+        [x / 2.0 + 0.4 * away, y, z / 2.0]
+    } else {
+        PUSH
+    };
+    let got = [velocity.x, velocity.y, velocity.z];
+    assert!(
+        got.iter().zip(want).all(|(g, w)| (g - w).abs() < 1.0e-6),
+        "{got:?}, not {want:?}"
+    );
+}
+
 fn hurt_cow_by_player(cancel: bool) {
     with_hit(cancel, |game, rx| {
         let (cow, player) = (game.entity(MOB).unwrap(), game.entity(GUEST).unwrap());
@@ -165,7 +184,7 @@ fn hurt_cow_by_player(cancel: bool) {
             !cancel,
             "whether the hit landed"
         );
-        assert!(game.mobs[0].velocity.y >= 0.75, "the cow is pushed up");
+        assert_pushed(game.mobs[0].velocity, !cancel, 1.0);
         assert_eq!(hidden_speed(game), (true, true), "both get the effect");
         let packets = sent(rx);
         let told: Vec<_> = packets
@@ -218,7 +237,7 @@ fn hurt_player_by_cow(cancel: bool) {
             !cancel,
             "whether the hit landed"
         );
-        assert!(motion.velocity.y >= 0.75, "the player is pushed up");
+        assert_pushed(motion.velocity, !cancel, -1.0);
         assert_eq!(game.mobs[0].velocity.z, -1.0, "the cow is thrown back");
         assert_eq!(hidden_speed(game), (true, true), "both get the effect");
         assert_eq!(
@@ -242,4 +261,40 @@ fn a_hit_on_a_player_applies_what_its_incoming_hook_wrote() {
 #[ignore = "daily"]
 fn a_canceled_hit_on_a_player_applies_what_its_hook_wrote() {
     hurt_player_by_cow(true);
+}
+
+/// Starving hurts from the food tick, not from a hit of the motion's: its hook's writes are done
+/// in the same turn.
+#[test]
+#[ignore = "daily"]
+fn a_starving_player_gets_what_the_hook_wrote() {
+    with_hit(false, |game, rx| {
+        game.for_player(super::commands::Target::Guest(GUEST), |game| {
+            let rules = game.world.health_rules;
+            let player = game.player.as_mut().unwrap();
+            player.health.food.food = 0;
+            player.health.food.saturation = 0.0;
+            player.health.food.exhaustion = 0.0;
+            // The empty bar's next tick is the 80th, which starves.
+            player.health.food.timer = 79;
+            player
+                .food_tick(
+                    &game.loop_context,
+                    super::entity::damage_level_of!(game),
+                    &game.health_resources,
+                    rules,
+                )
+                .unwrap();
+            assert_eq!(player.health.health(), 19.0, "it starved");
+            assert_pushed(player.velocity, false, 0.0);
+            assert!(player.health.sync_velocity, "its client is to be told");
+        });
+        settle(game);
+        assert_eq!(
+            hidden_speed(game),
+            (false, true),
+            "the player gets the effect"
+        );
+        assert_eq!(sounds(&sent(rx)), 1, "and hears the hook's sound once");
+    });
 }
