@@ -18,9 +18,10 @@ pub trait ScoreboardServerHost {
     #[access(WorldOnly)]
     fn entity_team(&self, entity: EntityRef) -> Option<TeamRef>;
     /// Side: server.
-    /// Whether `a` and `b` are allied (`Entity.isAlliedTo`): true for the same entity and for two
-    /// entities on the same team (`Team.isAlliedTo`), false when either is on no team or they are
-    /// on different teams. None when either handle is stale or on a client.
+    /// Whether `a` and `b` are allied (`Entity.isAlliedTo`): the same entity, two entities on the
+    /// same team, or either one's own rule (`Entity.considersEntityAsAlly`), which needs no team:
+    /// a tamed pet and its owner, an allay and the player it likes, illagers without teams, and
+    /// an evoker and its vexes. None when either handle is stale or on a client.
     #[access(WorldOnly)]
     fn entity_is_allied_to(&self, a: EntityRef, b: EntityRef) -> Option<bool>;
     /// Side: server.
@@ -114,8 +115,12 @@ pub trait ScoreboardClientHost {
 #[horizon_mod_api_macros::host_area]
 pub trait ScoreboardBackend {
     /// Side: both.
-    /// The team's colour (`PlayerTeam.getColor`): `Some(None)` when it has none, and None for a
-    /// stale team.
+    /// The team's colour (`PlayerTeam.getColor`). None for a stale team.
     #[access(WorldOnly)]
-    fn team_color(&self, team: TeamRef) -> Option<Option<TeamColor>>;
+    fn team_color(&self, team: TeamRef) -> Option<TeamColorSetting>;
+    /// Side: both.
+    /// Whether members of the team may hurt each other (`PlayerTeam.isAllowFriendlyFire`), as
+    /// `team_set_friendly_fire` sets it. None for a stale team.
+    #[access(WorldOnly)]
+    fn team_friendly_fire(&self, team: TeamRef) -> Option<bool>;
 }

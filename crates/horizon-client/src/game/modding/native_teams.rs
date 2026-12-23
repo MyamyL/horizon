@@ -1,10 +1,14 @@
 //! Scoreboard teams for mods (`/team add|join|leave|remove|modify color`), entity team reads
 //! and client invisibility.
+use super::fangs::{Party, illager_considers, is_illager};
+use super::mace::is_tamable;
 use super::native_server::PlayerRead;
 use super::{Game, commands::Target};
+use horizon_client::lan::playerdata::ints_uuid;
+use horizon_client::mobs::{Mob, Species, Who, allay::is_liked_player};
 use horizon_client_core::scoreboard as sb;
 use mod_api::__private::game::{Fields, team_ref};
-use mod_api::{EntityRef, PlayerRef, ScoreHolder, TeamColor, TeamError, TeamRef};
+use mod_api::{EntityRef, PlayerRef, ScoreHolder, TeamColor, TeamColorSetting, TeamError, TeamRef};
 
 /// Whether the scoreboard's save keeps `text` as it is: the disk writer empties an NBT string whose modified
 /// UTF-8 form (U+0000 as two bytes, a character past the basic plane as a surrogate pair of three bytes each)
@@ -73,6 +77,13 @@ fn team_color_from_name(name: &str) -> Option<TeamColor> {
         "white" => TeamColor::White,
         _ => return None,
     })
+}
+
+/// One entity of an `Entity.isAlliedTo` check, with its `getTeam`.
+#[derive(Clone, Copy)]
+struct AllySide<'a> {
+    target: Target,
+    team: Option<&'a sb::Team>,
 }
 
 impl Game<'_> {
@@ -273,12 +284,94 @@ impl Game<'_> {
         let team = self.entity_team_ref(entity)??;
         Some(team_ref(epoch, team.name.clone()))
     }
-    /// `Entity.isAlliedTo`: whether two entities are allied on the scoreboard. None for a stale
-    /// handle.
+    /// `Entity.isAlliedTo`: the same entity, or either considers the other an ally. None for a
+    /// stale handle.
     pub(super) fn entity_is_allied_to(&self, a: EntityRef, b: EntityRef) -> Option<bool> {
-        let own = self.entity_team_ref(a)?;
-        let other = self.entity_team_ref(b)?;
-        Some(a == b || sb::teams_allied(own, other))
+        let side = |entity| {
+            Some(AllySide {
+                target: self.native_entity_read_target(entity)?,
+                team: self.entity_team_ref(entity)?,
+            })
+        };
+        let (own, other) = (side(a)?, side(b)?);
+        Some(a == b || self.considers_ally(own, other) || self.considers_ally(other, own))
+    }
+    /// The loaded entity with this UUID as one side of an ally check.
+    fn ally_side_of(&self, uuid: [i32; 4]) -> Option<AllySide<'_>> {
+        let target = self.target_by_uuid(ints_uuid(uuid))?;
+        let team = match target {
+            Target::Player => self.score.board.players_team(&self.local_scoreboard_name()),
+            Target::Guest(conn) => self
+                .command_guest(conn)
+                .and_then(|guest| self.score.board.players_team(&guest.name)),
+            Target::Mob(id) => self.mob_team(id),
+            _ => None,
+        };
+        Some(AllySide { target, team })
+    }
+    /// The mob a side of an ally check is.
+    fn ally_mob(&self, side: AllySide<'_>) -> Option<&Mob> {
+        let Target::Mob(id) = side.target else {
+            return None;
+        };
+        self.mobs.iter().find(|m| m.id == id)
+    }
+    /// `me.considersEntityAsAlly(other)`: allied teams, and what `TamableAnimal`, `Allay`,
+    /// `AbstractIllager` and `Evoker` override it with.
+    fn considers_ally(&self, me: AllySide<'_>, other: AllySide<'_>) -> bool {
+        let teams = sb::teams_allied(me.team, other.team);
+        let Some(mob) = self.ally_mob(me) else {
+            return teams;
+        };
+        let species = mob.species();
+        if is_tamable(mob) {
+            // A tamed pet asks its root owner; without one in the level, its own team.
+            let root = self
+                .tame_root_owner(mob)
+                .and_then(|uuid| self.ally_side_of(uuid));
+            return root.map_or(teams, |root| {
+                root.target == other.target || self.considers_ally(root, other)
+            });
+        }
+        if species == Species::Allay {
+            let player = match other.target {
+                Target::Player => self.player_uuid_of(self.lan_acting),
+                Target::Guest(conn) => self.player_uuid_of(Some(conn)),
+                _ => None,
+            };
+            return teams
+                || player.is_some_and(|uuid| is_liked_player(mob, Some(Who::Player), uuid));
+        }
+        if !is_illager(species) {
+            return teams;
+        }
+        let party = |side: AllySide<'_>| {
+            let illager = self.ally_mob(side).is_some_and(|m| is_illager(m.species()));
+            illager_considers(
+                Party {
+                    illager: true,
+                    team: me.team,
+                },
+                Party {
+                    illager,
+                    team: side.team,
+                },
+            )
+        };
+        if party(other) || species != Species::Evoker {
+            return party(other);
+        }
+        // An evoker's ally is also a vex whose owner is that evoker or its ally.
+        self.ally_mob(other)
+            .filter(|vex| vex.species() == Species::Vex)
+            .and_then(|vex| match vex.extra.counter2 {
+                0 => self.ally_side_of(vex.extra.owner?),
+                id => Some(AllySide {
+                    target: Target::Mob(id as u32),
+                    team: self.mob_team(id as u32),
+                }),
+            })
+            .is_some_and(|owner| owner.target == me.target || party(owner))
     }
     /// `Scoreboard.getPlayersTeam`: the team of a holder, read without minting an entity UUID.
     pub(super) fn team_of(&self, holder: &ScoreHolder) -> Option<TeamRef> {
@@ -311,14 +404,29 @@ impl Game<'_> {
             .team(team.fields().name)
             .map(|team| team.see_friendly_invisibles)
     }
-    /// `PlayerTeam.getColor`: `Some(None)` when the team has no colour, None for a stale handle.
-    pub(super) fn team_color(&self, team: TeamRef) -> Option<Option<TeamColor>> {
+    /// `PlayerTeam.isAllowFriendlyFire`. None for a stale handle.
+    pub(super) fn team_friendly_fire(&self, team: TeamRef) -> Option<bool> {
         let epoch = self.native_lifecycle.epoch()?;
         if epoch != team.fields().epoch {
             return None;
         }
         let existing = self.score.board.team(team.fields().name)?;
-        Some(existing.color.as_deref().and_then(team_color_from_name))
+        Some(existing.allow_friendly_fire)
+    }
+    /// `PlayerTeam.getColor`. None for a stale handle.
+    pub(super) fn team_color(&self, team: TeamRef) -> Option<TeamColorSetting> {
+        let epoch = self.native_lifecycle.epoch()?;
+        if epoch != team.fields().epoch {
+            return None;
+        }
+        let existing = self.score.board.team(team.fields().name)?;
+        Some(
+            existing
+                .color
+                .as_deref()
+                .and_then(team_color_from_name)
+                .map_or(TeamColorSetting::Uncolored, TeamColorSetting::Color),
+        )
     }
     /// `Entity.isInvisibleTo`: whether `entity` is invisible to `viewer`, including the
     /// spectator and friendly-invisibility team rules. None for a stale entity or viewer.
@@ -364,7 +472,7 @@ mod tests {
     use super::super::native_guest_turn_tests::with_guests;
     use horizon_client::mobs::Mob;
     use horizon_core::geometry::Vec3;
-    use mod_api::{EntityRef, ScoreHolder, TeamColor, TeamError, WorldEpoch};
+    use mod_api::{EntityRef, ScoreHolder, TeamColor, TeamColorSetting, TeamError, WorldEpoch};
 
     /// A team's see-friendly-invisibles option is set in the world's scoreboard; the same value
     /// again, and a removed team, change nothing.
@@ -541,6 +649,79 @@ mod tests {
             );
         });
     }
+    /// `Entity.considersEntityAsAlly`'s overrides ally entities without a team, in both orders.
+    #[test]
+    #[ignore = "daily"]
+    fn pets_allays_and_illagers_are_allied_as_vanilla_says() {
+        with_guests(|game| {
+            game.load_scoreboard();
+            let a = game.player(12).unwrap();
+            let b = game.player(13).unwrap();
+            let words = horizon_client::lan::playerdata::uuid_ints(a.uuid());
+            let spawn = |game: &mut super::Game<'_>, id: u32, kind: &str| {
+                let kind = game.res.mob_types().get(kind).unwrap().clone();
+                game.mobs.push(Mob::new(id, kind, Vec3::ZERO, 0.0));
+                game.persist.uuids.insert(id, [id as i32, 0, 0, 1]);
+                game.entity(id).unwrap()
+            };
+            fn mob<'a>(game: &'a mut super::Game<'_>, of: EntityRef) -> &'a mut Mob {
+                game.mobs.iter_mut().find(|m| m.id == of.id()).unwrap()
+            }
+            let allied = |game: &super::Game<'_>, a: EntityRef, b: EntityRef| {
+                let there = game.entity_is_allied_to(a, b).unwrap();
+                assert_eq!(game.entity_is_allied_to(b, a), Some(there), "either order");
+                there
+            };
+
+            // A tamed wolf and its owner; not another player, and not before it is tamed.
+            let wolf = spawn(game, 300011, "minecraft:wolf");
+            let pup = spawn(game, 300012, "minecraft:wolf");
+            mob(game, wolf).extra.owner = Some(words);
+            assert!(!allied(game, wolf, a.entity()), "not tamed");
+            mob(game, wolf).extra.tame = true;
+            assert!(allied(game, wolf, a.entity()));
+            assert!(!allied(game, wolf, b.entity()));
+            // Two pets of one owner are allied through the owner's team only.
+            mob(game, pup).extra.owner = Some(words);
+            mob(game, pup).extra.tame = true;
+            assert!(!allied(game, wolf, pup));
+            let team = game.add_team("pack").unwrap();
+            game.team_join(team.clone(), ScoreHolder::Player(a))
+                .unwrap();
+            assert!(allied(game, wolf, pup));
+            assert!(game.team_remove(team));
+            // An owner who is not in the level leaves the wolf its own team.
+            mob(game, pup).extra.owner = Some([7, 7, 7, 7]);
+            assert!(!allied(game, pup, a.entity()));
+
+            // An allay and the player it likes.
+            let allay = spawn(game, 300013, "minecraft:allay");
+            assert!(!allied(game, allay, a.entity()));
+            mob(game, allay).extra.tame = true;
+            mob(game, allay).extra.owner = Some(words);
+            assert!(allied(game, allay, a.entity()));
+            assert!(!allied(game, allay, b.entity()));
+
+            // Illagers without teams, and an evoker's vex.
+            let evoker = spawn(game, 300014, "minecraft:evoker");
+            let other = spawn(game, 300015, "minecraft:evoker");
+            let vindicator = spawn(game, 300016, "minecraft:vindicator");
+            let vex = spawn(game, 300017, "minecraft:vex");
+            let zombie = spawn(game, 300018, "minecraft:zombie");
+            assert!(allied(game, evoker, vindicator));
+            assert!(!allied(game, evoker, zombie));
+            assert!(!allied(game, evoker, vex), "nobody's vex");
+            mob(game, vex).extra.counter2 = evoker.id() as i32;
+            assert!(allied(game, evoker, vex));
+            assert!(allied(game, other, vex), "the vex of an ally");
+            assert!(!allied(game, vindicator, vex), "only an evoker asks");
+            // A team on one side ends the illagers' own rule.
+            let raid = game.add_team("raid").unwrap();
+            game.team_join(raid, ScoreHolder::Entity(vindicator))
+                .unwrap();
+            assert!(!allied(game, evoker, vindicator));
+        });
+    }
     /// A holder's team is read without minting a UUID, refused for bad holders; friendly fire
     /// and colour are read back from the team the world's scoreboard keeps.
     #[test]
@@ -576,21 +757,27 @@ mod tests {
             );
             assert_eq!(game.team_of(&ScoreHolder::Player(other)), None);
 
-            // The colour is read from the team; None (inner) when it has none.
-            assert_eq!(game.team_color(team.clone()), Some(None));
+            // The colour is read from the team.
+            let uncolored = Some(TeamColorSetting::Uncolored);
+            assert_eq!(game.team_color(team.clone()), uncolored);
             assert!(game.team_set_color(team.clone(), Some(TeamColor::Gold)));
-            assert_eq!(game.team_color(team.clone()), Some(Some(TeamColor::Gold)));
+            assert_eq!(
+                game.team_color(team.clone()),
+                Some(TeamColorSetting::Color(TeamColor::Gold))
+            );
             assert!(game.team_set_color(team.clone(), None));
-            assert_eq!(game.team_color(team.clone()), Some(None));
+            assert_eq!(game.team_color(team.clone()), uncolored);
 
             // Friendly fire: a new team allows it; the flag really drives ally damage.
             assert_eq!(
                 game.entity_entities_team_damage_allowed(a.entity(), b.entity()),
                 Some(true)
             );
+            assert_eq!(game.team_friendly_fire(team.clone()), Some(true));
             assert!(!game.team_set_friendly_fire(team.clone(), true));
             assert!(game.team_set_friendly_fire(team.clone(), false));
             assert!(!game.team_set_friendly_fire(team.clone(), false));
+            assert_eq!(game.team_friendly_fire(team.clone()), Some(false));
             assert_eq!(
                 game.entity_entities_team_damage_allowed(a.entity(), b.entity()),
                 Some(false)
@@ -603,6 +790,7 @@ mod tests {
             assert!(game.team_remove(team.clone()));
             assert!(!game.team_set_friendly_fire(team.clone(), false));
             assert_eq!(game.team_of(&ScoreHolder::Player(a)), None);
+            assert_eq!(game.team_friendly_fire(team.clone()), None);
             assert_eq!(game.team_color(team), None);
         });
     }
