@@ -86,15 +86,10 @@ pub fn enchantment_modifiers_for_slot(
 ) -> Vec<ItemAttributeModifier> {
     let name = slot_name(slot);
     enchantments
-        .modifier_rows(stack)
-        .into_iter()
-        .filter(|row| {
-            crate::living_attributes::modifier_applies_covered(
-                &row.slot,
-                row.coverage.as_ref(),
-                name,
-            )
+        .modifier_rows_in_slot(stack, |group| {
+            crate::living_attributes::modifier_applies_covered(group, None, name)
         })
+        .into_iter()
         .filter_map(|mut row| {
             row.id = format!("{}/{name}", row.id);
             entry(&row)
@@ -317,6 +312,42 @@ mod tests {
         assert_eq!(head[0].slot, EquipmentSlotGroup::Head);
         assert!(
             enchantment_modifiers_for_slot(&enchantments, &helmet, EquipmentSlot::Chest).is_empty()
+        );
+    }
+
+    /// An enchantment whose slot groups overlap grants each of its effects once in a slot,
+    /// two effects that look alike included.
+    #[test]
+    fn overlapping_slot_groups_grant_an_effect_once() {
+        let effect = serde_json::json!({
+            "attribute": "minecraft:armor",
+            "id": "test:guard",
+            "amount": 2.0,
+            "operation": "add_value"
+        });
+        let definition = serde_json::json!({
+            "description": "Guard",
+            "max_level": 1,
+            "supported_items": "minecraft:diamond_sword",
+            "weight": 1,
+            "min_cost": {"base": 1, "per_level_above_first": 0},
+            "max_cost": {"base": 1, "per_level_above_first": 0},
+            "anvil_cost": 1,
+            "slots": ["any", "mainhand", "hand"],
+            "effects": {"minecraft:attributes": [effect.clone(), effect]}
+        });
+        let enchantments = horizon_items::enchant::Enchantments::default()
+            .with_entries([("test:guard", &definition)])
+            .unwrap()
+            .unwrap();
+        let mut sword = ItemStack::new("minecraft:diamond_sword", 1);
+        sword.enchant("test:guard", 1);
+        let main = enchantment_modifiers_for_slot(&enchantments, &sword, EquipmentSlot::MainHand);
+        assert_eq!(main.len(), 2, "one entry per effect, not per slot group");
+        assert_eq!(main[0].slot, EquipmentSlotGroup::Any);
+        assert_eq!(
+            enchantment_modifiers_for_slot(&enchantments, &sword, EquipmentSlot::Head).len(),
+            2
         );
     }
 }

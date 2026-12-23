@@ -127,7 +127,7 @@ fn attribute_modifier_reads_split_item_defaults_from_effective_per_slot() {
             2
         );
 
-        // Unknown items refuse both reads.
+        // An item the registry does not hold; an `ItemKey` always names one it does.
         let ghost = ItemStack::new("minecraft:no_such_item", 1);
         assert!(
             game.item_stack_attribute_modifiers(&ghost, EquipmentSlot::MainHand)
