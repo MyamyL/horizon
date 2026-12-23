@@ -7,6 +7,7 @@ use horizon_client::structure_block::parse_identifier;
 use horizon_core::position::BlockPos;
 use horizon_core::random::{LegacyRandom, RandomSource, position_seed};
 use horizon_world::registry::BlockStateId;
+use horizon_world::worldgen::structure::processor::{PlaceSettings, placed_entities};
 use horizon_world::worldgen::structure::{Mirror, Rotation, StateTransforms, StructureTemplate};
 use mod_api::Compound;
 
@@ -17,6 +18,7 @@ use mod_api::{StructureMirror, StructureRotation, StructureTemplateSnapshot};
 pub(super) struct TemplateSnapshot<'a> {
     pub size: [i32; 3],
     pub blocks: Vec<TemplateBlock<'a>>,
+    pub entities: Vec<Compound>,
 }
 #[derive(Debug, PartialEq)]
 pub(super) struct TemplateBlock<'a> {
@@ -32,8 +34,8 @@ impl Game<'_> {
     /// it at `at` with `rotation` and `mirror`, without placing anything. The
     /// blocks come in vanilla's placement order (full blocks, the others, then
     /// those with a block entity, each by y, x, z), from the palette
-    /// `/place template` picks at `at`; no processor runs, and the template's
-    /// entities are left out. None for an id that doesn't parse or has a `.`
+    /// `/place template` picks at `at`; no processor runs. The entities are the
+    /// saved data each would be loaded from there. None for an id that doesn't parse or has a `.`
     /// or `..` part, a template the game doesn't have, an unknown or unavailable
     /// state mapping (the entire snapshot is refused), and on a client.
     /// API @API:structure_template@.
@@ -119,7 +121,7 @@ fn template_id(id: &str) -> Option<String> {
         .then_some(id)
 }
 
-/// The blocks `StructureTemplate.placeInWorld` places for `template` at `at`
+/// The blocks and entities `StructureTemplate.placeInWorld` places for `template` at `at`
 /// with the pivot at its origin and no processors, as `/place template` and
 /// the structure block place it: the palette `getRandomPalette` draws from a
 /// random seeded with `at`, each position transformed and moved to `at`, each
@@ -138,6 +140,7 @@ fn placements<'a>(
         return TemplateSnapshot {
             size,
             blocks: Vec::new(),
+            entities: Vec::new(),
         };
     }
     let palette = LegacyRandom::new(position_seed(BlockPos::new(at[0], at[1], at[2])))
@@ -160,7 +163,13 @@ fn placements<'a>(
             }
         })
         .collect();
-    TemplateSnapshot { size, blocks }
+    let mut settings = PlaceSettings::new(rotation);
+    settings.mirror = mirror;
+    TemplateSnapshot {
+        size,
+        blocks,
+        entities: placed_entities(template, at, &settings).collect(),
+    }
 }
 
 #[cfg(test)]
@@ -281,6 +290,44 @@ mod tests {
                 at([9, 64, 20], "test:north", Some(&chest)),
             ]
         );
+    }
+
+    /// `StructureTemplate.placeEntities`: an entity moves and turns with the blocks, and its saved
+    /// UUID goes, so each placing makes a new one.
+    #[test]
+    fn a_templates_entities_read_as_placing_it_would_load_them() {
+        let doubles = |at: [f64; 3]| Tag::List(at.map(|v| Tag::Double(v.to_bits())).to_vec());
+        let floats = |at: [f32; 2]| Tag::List(at.map(|v| Tag::Float(v.to_bits())).to_vec());
+        let mut villager = Compound::new();
+        villager.insert("id".into(), Tag::String("minecraft:villager".into()));
+        villager.insert("Pos".into(), doubles([100.5, 5.0, 100.25]));
+        villager.insert("Rotation".into(), floats([30.0, 10.0]));
+        villager.insert("UUID".into(), Tag::IntArray(vec![1, 2, 3, 4]));
+        let mut template = template(
+            [2, 1, 3],
+            vec![vec![named("minecraft:stone")]],
+            vec![block([0, 0, 0], 0, None)],
+        );
+        template
+            .entities
+            .push(horizon_world::worldgen::structure::EntityInfo {
+                pos: [1.5, 0.0, 2.25],
+                block_pos: [1, 0, 2],
+                nbt: villager.clone(),
+            });
+        let read = placements(
+            &template,
+            &transforms(),
+            [10, 64, 20],
+            Rotation::Clockwise90,
+            Mirror::None,
+        );
+        // A clockwise quarter turn about the origin's block takes (x, z) to (1 - z, x), and the
+        // yaw goes up by 90.
+        villager.remove(&"UUID".into());
+        villager.insert("Pos".into(), doubles([8.75, 64.0, 21.5]));
+        villager.insert("Rotation".into(), floats([120.0, 10.0]));
+        assert_eq!(read.entities, [villager]);
     }
 
     #[test]

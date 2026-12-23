@@ -1617,23 +1617,32 @@ pub fn place_in_world<W: FeatureWorld + PlacementContext>(
     Ok(true)
 }
 
-/// StructureTemplate.placeEntities: each saved entity moved, turned and
-/// mirrored with the template, its NBT handed to the world.
+/// StructureTemplate.placeEntities: the NBT of [`placed_entities`] handed to the world.
 fn place_entities<W: PlacementContext>(
     world: &mut W,
     template: &StructureTemplate,
     position: [i32; 3],
     settings: &PlaceSettings<'_>,
 ) -> Result<(), PlacementQueryError> {
+    for nbt in placed_entities(template, position, settings) {
+        world.add_entity(nbt)?;
+    }
+    Ok(())
+}
+
+/// The NBT of each entity saved with `template`, moved, turned and mirrored with it.
+pub fn placed_entities(
+    template: &StructureTemplate,
+    position: [i32; 3],
+    settings: &PlaceSettings<'_>,
+) -> impl Iterator<Item = Compound> {
     let (mirror, rotation, pivot) = (settings.mirror, settings.rotation, settings.pivot);
-    for e in &template.entities {
+    let (bounding_box, finalize) = (settings.bounding_box, settings.finalize_entities);
+    template.entities.iter().filter_map(move |e| {
         let b = StructureTemplate::transform(e.block_pos, mirror, rotation, pivot);
         let block_pos = [b[0] + position[0], b[1] + position[1], b[2] + position[2]];
-        if settings
-            .bounding_box
-            .is_some_and(|bb| !bb.is_inside(block_pos))
-        {
-            continue;
+        if bounding_box.is_some_and(|bb| !bb.is_inside(block_pos)) {
+            return None;
         }
         let r = StructureTemplate::transform_vec(e.pos, mirror, rotation, pivot);
         let pos = [
@@ -1715,12 +1724,11 @@ fn place_entities<W: PlacementContext>(
                 Tag::Byte(turn_facing_2d(f, mirror, rotation)),
             );
         }
-        if settings.finalize_entities {
+        if finalize {
             nbt.insert("horizon:finalize".into(), Tag::Byte(1));
         }
-        world.add_entity(nbt)?;
-    }
-    Ok(())
+        Some(nbt)
+    })
 }
 
 fn rotation_steps(rotation: Rotation) -> usize {
