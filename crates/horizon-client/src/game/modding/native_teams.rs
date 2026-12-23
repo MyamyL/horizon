@@ -5,7 +5,7 @@ use super::mace::is_tamable;
 use super::native_server::PlayerRead;
 use super::{Game, commands::Target};
 use horizon_client::lan::playerdata::ints_uuid;
-use horizon_client::mobs::{Mob, Species, Who, allay::is_liked_player};
+use horizon_client::mobs::{Mob, Species, Who, allay::is_liked_player, equine::is_equine};
 use horizon_client_core::scoreboard as sb;
 use mod_api::__private::game::{Fields, team_ref};
 use mod_api::{EntityRef, PlayerRef, ScoreHolder, TeamColor, TeamColorSetting, TeamError, TeamRef};
@@ -364,14 +364,35 @@ impl Game<'_> {
         // An evoker's ally is also a vex whose owner is that evoker or its ally.
         self.ally_mob(other)
             .filter(|vex| vex.species() == Species::Vex)
-            .and_then(|vex| match vex.extra.counter2 {
-                0 => self.ally_side_of(vex.extra.owner?),
-                id => Some(AllySide {
-                    target: Target::Mob(id as u32),
-                    team: self.mob_team(id as u32),
-                }),
-            })
+            .and_then(|vex| self.vex_root_owner(vex))
             .is_some_and(|owner| owner.target == me.target || party(owner))
+    }
+    /// `Vex.getRootOwner` (`OwnableEntity`): the owner, followed through owners that are
+    /// ownable themselves. None when the chain ends without an owner or loops.
+    fn vex_root_owner<'a>(&'a self, vex: &'a Mob) -> Option<AllySide<'a>> {
+        let mut seen = vec![vex.id];
+        let mut owned = vex;
+        loop {
+            let owner = if owned.species() == Species::Vex && owned.extra.counter2 != 0 {
+                let id = owned.extra.counter2 as u32;
+                AllySide {
+                    target: Target::Mob(id),
+                    team: self.mob_team(id),
+                }
+            } else {
+                self.ally_side_of(owned.extra.owner?)?
+            };
+            let Some(next) = self.ally_mob(owner).filter(|m| {
+                m.species() == Species::Vex || is_tamable(m) || is_equine(m.species())
+            }) else {
+                return Some(owner);
+            };
+            if seen.contains(&next.id) {
+                return None;
+            }
+            seen.push(next.id);
+            owned = next;
+        }
     }
     /// `Scoreboard.getPlayersTeam`: the team of a holder, read without minting an entity UUID.
     pub(super) fn team_of(&self, holder: &ScoreHolder) -> Option<TeamRef> {
@@ -701,6 +722,12 @@ mod tests {
             mob(game, allay).extra.owner = Some(words);
             assert!(allied(game, allay, a.entity()));
             assert!(!allied(game, allay, b.entity()));
+            // It does not take that player's team.
+            let friends = game.add_team("friends").unwrap();
+            game.team_join(friends.clone(), ScoreHolder::Player(a))
+                .unwrap();
+            assert_eq!(game.entity_team(allay), None);
+            assert!(game.team_remove(friends));
 
             // Illagers without teams, and an evoker's vex.
             let evoker = spawn(game, 300014, "minecraft:evoker");
@@ -715,6 +742,10 @@ mod tests {
             assert!(allied(game, evoker, vex));
             assert!(allied(game, other, vex), "the vex of an ally");
             assert!(!allied(game, vindicator, vex), "only an evoker asks");
+            // A vex's vex: the root owner counts, not the direct one.
+            let minion = spawn(game, 300019, "minecraft:vex");
+            mob(game, minion).extra.counter2 = vex.id() as i32;
+            assert!(allied(game, evoker, minion));
             // A team on one side ends the illagers' own rule.
             let raid = game.add_team("raid").unwrap();
             game.team_join(raid, ScoreHolder::Entity(vindicator))

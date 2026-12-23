@@ -131,9 +131,13 @@ fn pet_team<'a>(board: &'a Scoreboard, own: &str, owner: Option<&str>) -> Option
         .players_team(own)
         .or_else(|| board.players_team(owner?))
 }
-/// A tamed pet's owner (`TamableAnimal.getOwnerReference` while `isTame`).
+/// A tamed pet's owner (`TamableAnimal.getOwnerReference` while `isTame`). Only a
+/// `TamableAnimal`: horses and allays use `tame` and `owner` too, but do not take the
+/// owner's team.
 fn tame_owner(m: &horizon_client::mobs::Mob) -> Option<[i32; 4]> {
-    m.extra.tame.then_some(m.extra.owner).flatten()
+    (m.extra.tame && crate::game::mace::is_tamable(m))
+        .then_some(m.extra.owner)
+        .flatten()
 }
 /// `OwnableEntity.getRootOwner`: the owner, or that owner's own root owner
 /// while it is a tamed pet itself, following owners until one is no tamed
