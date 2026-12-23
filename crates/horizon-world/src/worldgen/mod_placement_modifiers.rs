@@ -169,7 +169,14 @@ impl<W: PlacementContext> ModPlacementWorld for Access<'_, W> {
         if self.failed.is_some() {
             return None;
         }
-        self.world.dimension().ok()
+        match self.world.dimension() {
+            Ok(name) => Some(name),
+            Err(PlacementQueryError::Unavailable) => None,
+            Err(error) => {
+                self.failed = Some(error);
+                None
+            }
+        }
     }
     fn min_y(&mut self) -> Option<i32> {
         self.read(PlacementContext::min_y)
@@ -190,11 +197,13 @@ mod tests {
     use std::convert::Infallible;
 
     /// `{"type": "testmod:stairs", "steps": n}`: n positions, each one draw of `nextInt(4)`
-    /// further along x than the last and one up; reads the block it starts at with `"read"`.
+    /// further along x than the last and one up; reads the block it starts at with `"read"`, and
+    /// the dimension with `"dimension"`.
     struct Stairs;
     struct Steps {
         steps: i32,
         read: bool,
+        dimension: bool,
     }
     impl ModPlacementModifierType for Stairs {
         fn decode(&self, json: &str) -> Result<Arc<dyn ModPlacementModifier>, String> {
@@ -202,6 +211,7 @@ mod tests {
             Ok(Arc::new(Steps {
                 steps: value["steps"].as_i64().ok_or("no steps")? as i32,
                 read: value["read"].as_bool().unwrap_or(false),
+                dimension: value["dimension"].as_bool().unwrap_or(false),
             }))
         }
     }
@@ -215,6 +225,9 @@ mod tests {
             if self.read && world.block([x, y, z]).is_none() {
                 assert_eq!(world.min_y(), None, "a failed read ends the later ones");
                 return Ok(vec![[x, y, z]]);
+            }
+            if self.dimension {
+                assert_eq!(world.dimension(), None);
             }
             if self.steps < 0 {
                 return Err("negative steps".into());
@@ -295,6 +308,9 @@ mod tests {
             fn block_state(&mut self, _: [i32; 3]) -> Result<BlockStateId, PlacementQueryError> {
                 Err(PlacementQueryError::Failed("outside".into()))
             }
+            fn dimension(&mut self) -> Result<&str, PlacementQueryError> {
+                Err(PlacementQueryError::Failed("no dimension".into()))
+            }
         }
         for (json, reason) in [
             (
@@ -304,6 +320,10 @@ mod tests {
             (
                 r#"{"type":"testmod:stairs","steps":1,"read":true}"#,
                 "outside",
+            ),
+            (
+                r#"{"type":"testmod:stairs","steps":1,"dimension":true}"#,
+                "no dimension",
             ),
         ] {
             let failed = FeaturePlacer::new().place_in(
