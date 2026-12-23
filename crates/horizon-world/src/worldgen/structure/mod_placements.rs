@@ -5,7 +5,7 @@
 use crate::worldgen::DecodeError;
 use horizon_core::position::ChunkPos;
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::{Arc, OnceLock};
 
 /// A placement type's engine side, as the executable's adapter sees it.
@@ -55,18 +55,28 @@ pub fn install(types: ModPlacementTypes) -> Result<(), ModPlacementTypes> {
     TYPES.set(types)
 }
 
+/// The most chunks a placement may list: the most `ConcentricRingsStructurePlacement` accepts as
+/// its `count`.
+pub const MAX_LISTED: usize = 4095;
+
+/// The chunks a placement listed, in its order, and the same chunks for a lookup.
+struct Listed {
+    chunks: Vec<ChunkPos>,
+    lookup: HashSet<ChunkPos>,
+}
+
 /// A set's decoded mod placement, with the list it gave for the dimension the set belongs to.
 pub(super) struct Placed {
     id: String,
     placement: Arc<dyn ModPlacement>,
     /// What `chunks` answered: unset until [`Self::list`] asks.
-    listed: OnceLock<Option<Vec<ChunkPos>>>,
+    listed: OnceLock<Option<Listed>>,
 }
 impl std::fmt::Debug for Placed {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Placed")
             .field("id", &self.id)
-            .field("listed", &self.listed)
+            .field("listed", &self.listed())
             .finish_non_exhaustive()
     }
 }
@@ -106,17 +116,31 @@ impl Placed {
     }
     /// Ask for the list, once, for a set the dimension can generate. Every question about such a
     /// set comes after this.
+    ///
+    /// # Panics
+    /// When the list is longer than [`MAX_LISTED`].
     pub(super) fn list(&self, set: PlacedSet<'_>, biomes: &mut BiomeAt<'_>) {
-        self.listed
-            .get_or_init(|| self.placement.chunks(set, biomes));
+        self.listed.get_or_init(|| {
+            let chunks = self.placement.chunks(set, biomes)?;
+            assert!(
+                chunks.len() <= MAX_LISTED,
+                "structure placement type {} listed {} chunks for {}, more than {MAX_LISTED}: \
+                 answer them one by one instead",
+                self.id,
+                chunks.len(),
+                set.name,
+            );
+            let lookup = chunks.iter().copied().collect();
+            Some(Listed { chunks, lookup })
+        });
     }
     /// The chunks the placement listed, if it did.
     pub(super) fn listed(&self) -> Option<&[ChunkPos]> {
-        self.listed.get()?.as_deref()
+        Some(&self.listed.get()?.as_ref()?.chunks)
     }
     pub(super) fn holds(&self, set: PlacedSet<'_>, chunk: ChunkPos) -> bool {
         match self.listed.get() {
-            Some(Some(chunks)) => chunks.contains(&chunk),
+            Some(Some(listed)) => listed.lookup.contains(&chunk),
             // A set the dimension can't generate is never asked to list, as vanilla makes no
             // rings for one. An exclusion zone still asks about its chunks
             // (`hasStructureChunkInRange`).

@@ -165,7 +165,8 @@ Implement one of `StructurePlacementType`'s two methods:
 
 - `chunks(&self, set, biomes)` lists every chunk the set may start in. The game asks once per
   dimension and keeps the answer, so it can search the biomes with `biomes.noise_biome(quart)`.
-  `/locate` and maps find the structures of a set that lists its chunks.
+  `/locate` and maps find the structures of a set that lists its chunks. A list holds at most
+  4095 chunks (vanilla's limit for concentric rings); a longer one crashes the game, naming the type.
 - `is_placement_chunk(&self, set, chunk)` answers one chunk at a time, for a set too large to list
   (`chunks` answers `None`, the default). `/locate` does not find these sets.
 

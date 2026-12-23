@@ -54,6 +54,10 @@ pub trait StructurePlacementType: Send + Sync + 'static {
     /// per dimension, before the first chunk's structures are decided, and keeps the answer, so
     /// this is the place to search the biomes. `/locate` and maps find a listed set's
     /// structures. `None` (the default) for a set decided chunk by chunk.
+    ///
+    /// At most 4095 chunks, vanilla's own limit for concentric rings; a longer list ends the
+    /// game with a crash that names the type. A set with no biome in the dimension is not asked,
+    /// so another set's exclusion zone does not see its list there, as with rings.
     fn chunks(
         &self,
         _set: &StructurePlacementSet<'_>,

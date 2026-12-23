@@ -2853,6 +2853,56 @@ mod tests {
         let at = |x, z| r.is_structure_chunk(&r.sets[1], 77, x, z, &rings);
         assert!(!at(10, 10) && !at(8, 8));
         assert!(at(11, 8));
+
+        // One that only lists its chunks has none there, as a set of rings has none.
+        r.sets[0] = grid(
+            "t:elsewhere",
+            json!({"every": 8, "listed": true, "salt": 5}),
+        );
+        assert!(r.is_structure_chunk(&r.sets[1], 77, 8, 8, &rings));
+        r.list_mod_placements(&[0], 77, &mut |_| Some("minecraft:plains".into()));
+        assert!(!r.is_structure_chunk(&r.sets[1], 77, 8, 8, &rings));
+    }
+
+    /// Lists this many chunks.
+    struct Many(i32);
+    impl ModPlacement for Many {
+        fn chunks(&self, _: PlacedSet<'_>, _: &mut BiomeAt<'_>) -> Option<Vec<ChunkPos>> {
+            Some((0..self.0).map(|x| ChunkPos::new(x, 0)).collect())
+        }
+        fn is_placement_chunk(&self, _: PlacedSet<'_>, _: ChunkPos) -> bool {
+            unreachable!("it listed its chunks")
+        }
+    }
+    impl ModPlacementType for Many {
+        fn decode(&self, _: &str) -> Result<Arc<dyn ModPlacement>, String> {
+            Ok(Arc::new(Many(self.0)))
+        }
+    }
+    fn list_many(count: i32) -> StructureRegistry {
+        let mut r = registry(&[], &[]);
+        let mut set = grid("t:many", json!({"every": 1, "salt": 5}));
+        set.placement =
+            Placement::Mod(Placed::decode_as(&Many(count), "test:many", &json!({})).unwrap());
+        r.sets = vec![set];
+        r.list_mod_placements(&[0], 77, &mut |_| None);
+        r
+    }
+
+    #[test]
+    fn a_mod_placement_lists_as_many_chunks_as_rings_may_have() {
+        let r = list_many(4095);
+        let rings = Rings::new();
+        let listed = StructureRegistry::listed_chunks(&r.sets[0], &rings).unwrap();
+        assert_eq!((listed.len(), listed[7]), (4095, ChunkPos::new(7, 0)));
+        assert!(r.is_structure_chunk(&r.sets[0], 77, 4094, 0, &rings));
+        assert!(!r.is_structure_chunk(&r.sets[0], 77, 4095, 0, &rings));
+    }
+
+    #[test]
+    #[should_panic(expected = "test:many listed 4096 chunks for t:many, more than 4095")]
+    fn a_mod_placement_that_lists_more_is_refused_by_name() {
+        list_many(4096);
     }
 
     /// A config the type refuses refuses the set, naming the type; an unknown type places nothing.
