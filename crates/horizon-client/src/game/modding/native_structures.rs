@@ -447,9 +447,12 @@ mod tests {
         };
         let entity = |nbt: Compound| Tag::compound([("nbt", Tag::Compound(nbt))]);
         let read = |tag: &Tag, with_entities| {
-            read_template(tag, &registry(), &transforms(), with_entities)
-                .map(|template| (template.palettes()[0].blocks().len(), template.entities))
-                .map(|(blocks, entities)| (blocks, entities.len()))
+            read_template(tag, &registry(), &transforms(), with_entities).map(|template| {
+                (
+                    template.palettes()[0].blocks().len(),
+                    template.entities.len(),
+                )
+            })
         };
         let most = saved(vec![entity(Compound::new()); 65_536]);
         assert_eq!(read(&most, true), Ok((1, 65_536)));
