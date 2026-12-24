@@ -1258,9 +1258,7 @@ fn a_goal_strikes_with_the_ticking_mobs_own_blow() {
         game.options.dedicated = Some(Vec::new());
         let mut chunk = crate::chunk::Chunk::empty(0, 0);
         chunk.lit = true;
-        game.world
-            .chunks
-            .insert((0, 0), std::sync::Arc::new(chunk));
+        game.world.chunks.insert((0, 0), std::sync::Arc::new(chunk));
         zombie(game, 95, [3.5, 65.0, 3.5]);
         mob_of(game, 96, "minecraft:pig", [4.5, 65.0, 3.5]);
         mob_of(game, 97, "minecraft:ghast", [12.5, 65.0, 12.5]);
