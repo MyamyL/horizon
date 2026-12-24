@@ -136,6 +136,25 @@ pub(super) fn stack_enchanted_damage(
     enchantments.modify_value(Some(stack), "minecraft:damage", ctx, random, base)
 }
 
+/// The `minecraft:damage` bonus of `stack`'s enchantments against no particular target:
+/// `EnchantmentHelper.modifyDamage` over 0. With no victim, attacker
+/// or damage source in context, only effects whose requirements need none apply
+/// (Sharpness, not Smite, Bane of Arthropods, Impaling or Power). `random` is
+/// cloned so the live stream never advances.
+pub(in crate::game) fn enchantment_damage_bonus(
+    enchantments: &Enchantments,
+    stack: &ItemStack,
+    items: Option<&Items>,
+    random: &horizon_core::random::LegacyRandom,
+) -> f32 {
+    let ctx = EffectContext {
+        items,
+        ..Default::default()
+    };
+    let mut random = random.clone();
+    enchantments.modify_value(Some(stack), "minecraft:damage", &ctx, &mut random, 0.0)
+}
+
 /// `EnchantmentHelper.modifyKnockback`: run `stack`'s `minecraft:knockback` effects over
 /// `base`, checking requirements against `level_random` and applying value effects with
 /// `entity_random` (`victim.getRandom()`).

@@ -111,6 +111,19 @@ impl Game<'_> {
             slot,
         ))
     }
+    /// What `stack`'s enchantments add to a blow at no particular target
+    /// ([`super::enchant_effects::enchantment_damage_bonus`]). Draws from a copy of the level
+    /// random. None for an item the registry does not hold.
+    pub(in crate::game) fn item_enchantment_damage_bonus(&self, stack: &ItemStack) -> Option<f32> {
+        self.items().get(&stack.item)?;
+        let effective = self.item_combat_stack(stack);
+        Some(super::enchant_effects::enchantment_damage_bonus(
+            self.active_enchantment_definitions(),
+            &effective,
+            Some(self.items()),
+            &self.world.random,
+        ))
+    }
     /// Item `item`'s cooking-fuel burn time in ticks (`FuelValues.burnDuration` of its `cooking_fuel`
     /// component, the data pack's context int provider resolved), None where it is no fuel. API
     /// @API:item_components@.
