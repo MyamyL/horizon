@@ -329,7 +329,9 @@ pub trait GoalCxBackend {
     /// `GoalContext::set_target`.
     fn set_target(&mut self, target: Option<LivingRef>) -> bool;
     /// `GoalContext::attack`.
-    fn attack(&mut self, target: LivingRef) -> bool;
+    fn attack(&mut self, _target: LivingRef) -> bool {
+        false
+    }
     /// `GoalContext::jump`.
     fn jump(&mut self);
     /// `GoalContext::delta_movement`.
