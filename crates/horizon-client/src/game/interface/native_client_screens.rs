@@ -73,14 +73,15 @@ impl Game<'_> {
             if matches!(before, Screen::Inventory | Screen::Creative) {
                 self.close_container();
             }
+            // A lectern is a book and a server's menu: closing the book closes both.
+            if self.book.is_some() {
+                self.close_book();
+            }
             // A mod's own screen may show the server's menu.
             self.remote_close_open_container();
             // `AbstractSignEditScreen.removed` sends the sign; both editors are overlays
             // here, and one left open would keep the keys.
             self.close_sign_editor();
-            if self.book.is_some() {
-                self.close_book();
-            }
         }
         if paused || self.screen != before {
             self.capture(false);
@@ -410,6 +411,31 @@ mod client_screen_tests {
             assert!(game.open_pause_screen());
             assert_eq!(game.screen, Screen::Paused);
             assert!(game.screen_title().is_none(), "the client menu is closed");
+            let sent = sent(&mut reader);
+            let [S::ContainerClose(close)] = &sent[..] else {
+                panic!("one container close: {sent:?}");
+            };
+            assert_eq!(close.container, 7);
+        });
+    }
+
+    /// A server's lectern is a book and a menu, closed with one packet.
+    #[test]
+    #[ignore = "daily"]
+    fn opening_the_pause_screen_closes_a_servers_lectern_once() {
+        with_client_game(|game| {
+            let mut reader = logged_in(game);
+            game.handle_packet(C::OpenScreen(play::OpenScreen {
+                container: 7,
+                menu: menu_type("minecraft:lectern"),
+                title: horizon_core::nbt::Tag::String("Lectern".into()),
+            }))
+            .unwrap();
+            assert!(game.book.is_some());
+            sent(&mut reader);
+            assert!(game.open_pause_screen());
+            assert_eq!(game.screen, Screen::Paused);
+            assert!(game.book.is_none());
             let sent = sent(&mut reader);
             let [S::ContainerClose(close)] = &sent[..] else {
                 panic!("one container close: {sent:?}");

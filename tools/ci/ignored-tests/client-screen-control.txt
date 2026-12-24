@@ -7,6 +7,7 @@ horizon-client game::native_client_screens::client_screen_tests::item_tooltip_re
 horizon-client game::native_client_screens::client_screen_tests::opening_the_inventory_is_local_and_needs_no_screen lib daily resources
 horizon-client game::native_client_screens::client_screen_tests::opening_the_inventory_riding_a_horse_sends_the_player_command lib daily resources
 horizon-client game::native_client_screens::client_screen_tests::opening_the_pause_screen_closes_a_servers_container lib daily resources
+horizon-client game::native_client_screens::client_screen_tests::opening_the_pause_screen_closes_a_servers_lectern_once lib daily resources
 horizon-client game::native_client_screens::client_screen_tests::opening_the_pause_screen_closes_the_sign_editor lib daily resources
 horizon-client game::native_client_screens::client_screen_tests::opening_the_pause_screen_shows_the_pause_menu_without_notifying_the_server lib daily resources
 horizon-client game::native_client_screens::client_screen_tests::the_death_screen_and_the_credits_keep_their_place lib daily resources
