@@ -52,18 +52,40 @@ impl Game<'_> {
         let _ = self.key_pressed(KeyCode::KeyE, KeyCode::KeyE);
         vehicle || self.screen != Screen::Playing
     }
-    /// `Minecraft.pauseGame(false)` from any screen: opens the pause menu with its
-    /// buttons, freeing the pointer and pausing single-player as Escape over the game does. False with no world or local player, or when a
-    /// `screen_opening` listener kept the previous screen.
+    /// `setScreen(new PauseScreen(true))` from any screen: opens the pause menu with its
+    /// buttons, freeing the pointer and pausing single-player as Escape over the game does.
+    /// A container closes as Escape closes it. False with no local player, on the death
+    /// screen and the credits (the way to the respawn), or when a `screen_opening` listener
+    /// kept the previous screen, which then keeps its pointer too.
     pub(in crate::game) fn open_pause_screen(&mut self) -> bool {
-        if self.player.is_none() || self.title.is_some() {
+        if self.player.is_none()
+            || self.title.is_some()
+            || matches!(self.screen, Screen::Dead | Screen::Win)
+        {
             return false;
         }
-        self.pause_focus = None;
-        self.pause_menu = true;
+        let before = self.screen;
         self.set_screen(Screen::Paused);
-        self.capture(false);
-        self.screen == Screen::Paused
+        let paused = self.screen == Screen::Paused;
+        if paused {
+            self.pause_focus = None;
+            self.pause_menu = true;
+            if matches!(before, Screen::Inventory | Screen::Creative) {
+                self.close_container();
+            }
+            // A mod's own screen may show the server's menu.
+            self.remote_close_open_container();
+            // `AbstractSignEditScreen.removed` sends the sign; both editors are overlays
+            // here, and one left open would keep the keys.
+            self.close_sign_editor();
+            if self.book.is_some() {
+                self.close_book();
+            }
+        }
+        if paused || self.screen != before {
+            self.capture(false);
+        }
+        paused
     }
     /// `AbstractSignEditScreen`'s sign: its block position and the side the
     /// editor is on. None when no sign editor is open, or outside a world.
@@ -345,6 +367,106 @@ mod client_screen_tests {
             // Already paused: the call still reports the pause menu open.
             assert!(game.open_pause_screen());
             assert_eq!(game.screen, Screen::Paused);
+        });
+    }
+
+    /// The pause menu replaces a sign editor, which sends its sign as any close of it does.
+    #[test]
+    #[ignore = "daily"]
+    fn opening_the_pause_screen_closes_the_sign_editor() {
+        with_client_game(|game| {
+            let mut reader = logged_in(game);
+            let at = (3, 64, -2);
+            game.world
+                .block_entities
+                .insert(at, BlockEntity::Sign(SignData::default()));
+            game.remote_open_sign_editor(play::OpenSignEditor {
+                pos: [3, 64, -2],
+                front: true,
+            });
+            assert!(game.sign_editor().is_some());
+            assert!(game.open_pause_screen());
+            assert!(game.sign_editor().is_none());
+            assert_eq!(game.screen, Screen::Paused);
+            let sent = sent(&mut reader);
+            assert!(matches!(&sent[..], [S::SignUpdate(_)]), "{sent:?}");
+        });
+    }
+
+    /// The server hears that its container closed, once, before the menu is up.
+    #[test]
+    #[ignore = "daily"]
+    fn opening_the_pause_screen_closes_a_servers_container() {
+        with_client_game(|game| {
+            let mut reader = logged_in(game);
+            game.handle_packet(C::OpenScreen(play::OpenScreen {
+                container: 7,
+                menu: menu_type("minecraft:generic_9x3"),
+                title: horizon_core::nbt::Tag::String("Chest".into()),
+            }))
+            .unwrap();
+            assert_eq!(game.screen, Screen::Inventory);
+            sent(&mut reader);
+            assert!(game.open_pause_screen());
+            assert_eq!(game.screen, Screen::Paused);
+            assert!(game.screen_title().is_none(), "the client menu is closed");
+            let sent = sent(&mut reader);
+            let [S::ContainerClose(close)] = &sent[..] else {
+                panic!("one container close: {sent:?}");
+            };
+            assert_eq!(close.container, 7);
+        });
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn the_death_screen_and_the_credits_keep_their_place() {
+        with_client_game(|game| {
+            let _reader = logged_in(game);
+            for screen in [Screen::Dead, Screen::Win] {
+                game.set_screen(screen);
+                assert!(!game.open_pause_screen());
+                assert_eq!(game.screen, screen);
+            }
+        });
+    }
+
+    /// Refuses the pause menu.
+    struct Keeper;
+    #[mod_api::__subscriptions]
+    impl mod_api::Hooks for Keeper {
+        fn screen_opening(
+            &self,
+            _: &dyn mod_api::ClientHost,
+            event: &mut mod_api::ScreenOpeningEvent<'_>,
+        ) -> Option<mod_api::ScreenOpening> {
+            (event.new.id == "paused").then_some(mod_api::ScreenOpening::Cancel)
+        }
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn a_refused_pause_screen_leaves_the_pointer_and_the_editor() {
+        let mods = vec![mod_api::ModEntry::new("keeper", Box::new(Keeper))].into();
+        mod_platform::testing::with_mods(mods, || {
+            with_client_game(|game| {
+                let mut reader = logged_in(game);
+                game.world
+                    .block_entities
+                    .insert((3, 64, -2), BlockEntity::Sign(SignData::default()));
+                game.remote_open_sign_editor(play::OpenSignEditor {
+                    pos: [3, 64, -2],
+                    front: true,
+                });
+                // A splitscreen player's pointer is let go without a window to ask.
+                game.keyboard_mouse = false;
+                game.captured = true;
+                assert!(!game.open_pause_screen());
+                assert_eq!(game.screen, Screen::Playing);
+                assert!(game.captured, "the kept screen keeps its pointer");
+                assert!(game.sign_editor().is_some());
+                assert!(sent(&mut reader).is_empty());
+            });
         });
     }
 

@@ -205,13 +205,14 @@ pub trait ScreensClientHost {
     #[access(WorldOnly)]
     fn open_inventory(&mut self) -> bool;
     /// Side: client.
-    /// Opens the pause menu as Escape over the game does
-    /// (`Minecraft.pauseGame(false)`): the screen becomes the
-    /// pause menu with its buttons, the pointer is freed, and in single-player
-    /// the world pauses. Replaces any other screen, including a mod's own;
-    /// `screen_opening` hears the change as it does Escape. True when the
-    /// pause menu is open after the call; false with no world or no local
-    /// player, or when `screen_opening` kept the current screen.
+    /// Opens the pause menu over any screen (`setScreen(new PauseScreen(true))`;
+    /// Escape opens it only over the game): the pointer is freed, and in
+    /// single-player the world pauses. Replaces any other screen, including a
+    /// mod's own, and closes a container and a sign or book editor as Escape
+    /// does, the server told. `screen_opening` hears the change as it does Escape.
+    /// True when the pause menu is open after the call; false with no local
+    /// player, on the death screen and the credits, or when `screen_opening`
+    /// kept the current screen.
     #[access(WorldOnly)]
     fn open_pause_screen(&mut self) -> bool;
     /// Side: client.
