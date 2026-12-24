@@ -173,7 +173,7 @@ mod tests {
     #[test]
     fn a_small_file_that_loads_into_gigabytes_is_refused() {
         let palette = Tag::List(Vec::new());
-        let empty = || Tag::compound([]);
+        let empty = || Tag::Compound(Default::default());
         let entity = Tag::compound([("nbt", empty())]);
         let text = Tag::compound([("text", Tag::String("a".repeat(60_000).as_str().into()))]);
         for lists in [
@@ -199,7 +199,7 @@ mod tests {
     fn the_largest_published_template_fits() {
         let stored = stored(vec![
             ("blocks", vec![block(None); 607_824]),
-            ("palette", vec![Tag::compound([])]),
+            ("palette", vec![Tag::Compound(Default::default())]),
         ]);
         let file = TemplateFile::unpack(&stored).unwrap();
         let share = loaded_bytes(&file.0).unwrap() * 100 / MAX_LOADED_BYTES;
