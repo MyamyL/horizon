@@ -1,5 +1,7 @@
 //! The size limit on a mod's death message, checked at the listener boundary.
 use super::Text;
+use std::collections::HashSet;
+use std::sync::{Mutex, PoisonError};
 
 /// The most a death message may take as compact JSON. It goes to every player's chat, and a
 /// client that reads a component past the network NBT quota drops the connection.
@@ -16,9 +18,14 @@ pub(crate) fn limit_death_message(
         .as_ref()
         .is_some_and(|text| super::json::compact_json_len(text) > MAX_DEATH_MESSAGE_BYTES);
     if too_long {
-        log::warn!(
-            "Horizon: mod {owner}'s death message is over {MAX_DEATH_MESSAGE_BYTES} bytes; ignored"
-        );
+        // Once per mod: a mod that does it does it at every death.
+        static WARNED: Mutex<Option<HashSet<&str>>> = Mutex::new(None);
+        let mut warned = WARNED.lock().unwrap_or_else(PoisonError::into_inner);
+        if warned.get_or_insert_default().insert(owner) {
+            log::warn!(
+                "Horizon: mod {owner}'s death message is over {MAX_DEATH_MESSAGE_BYTES} bytes; ignored"
+            );
+        }
         message.clone_from(previous);
     }
 }

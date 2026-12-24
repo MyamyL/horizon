@@ -22,7 +22,7 @@ type Asked = (u128, String, i32, String);
 
 struct Rewriter {
     asked: Arc<Mutex<Vec<Asked>>>,
-    message: Option<&'static str>,
+    message: Option<mod_api::Text>,
 }
 
 #[mod_api::__subscriptions]
@@ -38,13 +38,13 @@ impl Hooks for Rewriter {
             event.source.causing,
             event.message.as_ref().expect("vanilla's message").plain(),
         ));
-        *event.message = self.message.map(mod_api::Text::literal);
+        event.message.clone_from(&self.message);
     }
 }
 
 /// Kills a player with a mob's blow while `Rewriter` leaves `message`, and answers what it was
 /// asked, the death screen's text and every chat line.
-fn die(message: Option<&'static str>, messages_on: bool) -> (Vec<Asked>, String, Vec<String>) {
+fn die(message: Option<mod_api::Text>, messages_on: bool) -> (Vec<Asked>, String, Vec<String>) {
     let asked = Arc::new(Mutex::new(Vec::new()));
     let listener = Rewriter {
         asked: asked.clone(),
@@ -113,7 +113,7 @@ fn kill(game: &mut Game<'_>, messages_on: bool) -> (String, Vec<String>) {
 #[test]
 #[ignore = "daily"]
 fn a_mod_replaces_a_players_death_message() {
-    let (asked, screen, chat) = die(Some("Custom death"), true);
+    let (asked, screen, chat) = die(Some(mod_api::Text::literal("Custom death")), true);
     let [(player, damage_type, causing, vanilla)] = &asked[..] else {
         panic!("asked once: {asked:?}");
     };
@@ -140,8 +140,21 @@ fn a_mod_silences_a_players_death_message() {
 #[test]
 #[ignore = "daily"]
 fn an_oversized_death_message_keeps_vanillas() {
-    let (asked, screen, chat) = die(Some("x".repeat(40_000).leak()), true);
+    let (asked, screen, chat) = die(Some(mod_api::Text::literal("x".repeat(40_000))), true);
     assert_eq!(asked.len(), 1);
+    assert_eq!(screen, "guest31 was slain by Killer");
+    assert_eq!(chat, [screen]);
+}
+
+/// Small enough for the size limit, but nested past the depth a client reads.
+#[test]
+#[ignore = "daily"]
+fn a_death_message_the_network_refuses_keeps_vanillas() {
+    let mut nested = mod_api::Text::literal("x");
+    for _ in 0..260 {
+        nested = mod_api::Text::literal("x").append(nested);
+    }
+    let (_, screen, chat) = die(Some(nested), true);
     assert_eq!(screen, "guest31 was slain by Killer");
     assert_eq!(chat, [screen]);
 }
@@ -150,7 +163,7 @@ fn an_oversized_death_message_keeps_vanillas() {
 #[test]
 #[ignore = "daily"]
 fn a_death_without_a_message_asks_no_mod() {
-    let (asked, screen, chat) = die(Some("Custom death"), false);
+    let (asked, screen, chat) = die(Some(mod_api::Text::literal("Custom death")), false);
     assert!(asked.is_empty(), "{asked:?}");
     assert_eq!(screen, "");
     assert!(chat.is_empty(), "{chat:?}");

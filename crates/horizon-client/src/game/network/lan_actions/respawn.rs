@@ -577,7 +577,19 @@ impl Game<'_> {
                     .as_ref()
                     .and_then(|hit| hit.weapon.as_ref())
                     .and_then(|stack| stack.try_into_api().ok());
+                let original = text.clone();
                 self.native_player_death_message(player, &source, weapon.as_ref(), &mut text);
+                // Everyone the broadcast reaches would disconnect on a text past the network's
+                // NBT limits, so a mod's goes to neither send.
+                if text.as_ref().is_some_and(|text| !deliverable(text)) && text != original {
+                    static WARNED: std::sync::Once = std::sync::Once::new();
+                    WARNED.call_once(|| {
+                        log::warn!(
+                            "Horizon: a mod's death message is past the network's limits; ignored"
+                        );
+                    });
+                    text = original;
+                }
             }
             // A listener may have removed a fake player, which moves the rows.
             let Some(gi) = self
@@ -1097,6 +1109,11 @@ impl Game<'_> {
     }
 }
 
+fn deliverable(text: &horizon_client::text::Text) -> bool {
+    let tag = horizon_client::lan::data::component_nbt(&text.component());
+    horizon_protocol::buf::check_network_nbt(&tag).is_ok()
+}
+
 /// The message in a dying player's own `ClientboundPlayerCombatKillPacket`:
 /// `ServerPlayer.die`'s `PacketSendListener.exceptionallySend` fallback
 /// (ServerPlayer.java:901-911). Vanilla builds the substitute only when
@@ -1120,8 +1137,7 @@ fn death_kill_message(
     display_name: &horizon_client::text::Text,
 ) -> horizon_client::text::Text {
     use horizon_client::text::{Style, Text, YELLOW};
-    let tag = horizon_client::lan::data::component_nbt(&text.component());
-    if horizon_protocol::buf::check_network_nbt(&tag).is_ok() {
+    if deliverable(text) {
         return text.clone();
     }
     let plain = text.plain();
