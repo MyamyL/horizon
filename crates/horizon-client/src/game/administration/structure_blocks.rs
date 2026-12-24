@@ -253,19 +253,22 @@ impl Game<'_> {
     /// `StructureTemplateManager.get`: the cache (misses included), else the
     /// world's saved structures, else the game's own.
     pub(super) fn template_entry(&mut self, name: &str) -> Option<TemplateEntry> {
+        self.cached_template(name).cloned()
+    }
+
+    /// [`template_entry`](Self::template_entry) without copying it out of the cache.
+    pub(super) fn cached_template(&mut self, name: &str) -> Option<&TemplateEntry> {
         if self.regions.worker && self.fns.refresh_resources(&self.regions.global) {
             self.structure_templates.clear();
         }
-        if let Some(cached) = self.structure_templates.get(name) {
-            return cached.clone();
+        if !self.structure_templates.contains_key(name) {
+            let loaded = self.read_template_tag(name).map(|tag| TemplateEntry {
+                tag,
+                author: "?".to_owned(),
+            });
+            self.structure_templates.insert(name.to_owned(), loaded);
         }
-        let loaded = self.read_template_tag(name).map(|tag| TemplateEntry {
-            tag,
-            author: "?".to_owned(),
-        });
-        self.structure_templates
-            .insert(name.to_owned(), loaded.clone());
-        loaded
+        self.structure_templates.get(name)?.as_ref()
     }
 
     /// `StructureTemplateManager.save`: the file under the world's

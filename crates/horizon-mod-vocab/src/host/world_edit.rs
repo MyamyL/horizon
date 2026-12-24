@@ -136,7 +136,8 @@ pub trait WorldEditServerHost {
     /// those with a block entity, each by y, x, z), from the palette
     /// `/place template` picks at `at`; no processor runs. The entities are the
     /// saved data each would be loaded from there. None for an id that doesn't parse or has a `.`
-    /// or `..` part, a template the game doesn't have, and on a client.
+    /// or `..` part, a template the game doesn't have, and on a client. None too, with a line in
+    /// the log, for a template with more than 65,536 entities or more than 64 MiB of them.
     /// API @API:structure_template@.
     #[access(WorldOnly)]
     fn structure_template(

@@ -19,9 +19,7 @@ impl TryIntoApi for TemplateSnapshot<'_> {
                 ))
             })
             .collect::<Result<Vec<_>, BlockStateError>>()?;
-        let mut snapshot = StructureTemplateSnapshot::new(self.size, blocks);
-        snapshot.entities.clone_from(&self.entities);
-        Ok(snapshot)
+        Ok(StructureTemplateSnapshot::new(self.size, blocks))
     }
 }
 
@@ -92,7 +90,6 @@ mod tests {
                     nbt: None,
                 },
             ],
-            entities: vec![nbt.clone()],
         };
         let api = source.try_into_api().unwrap();
         assert_eq!(api.size, [3, 1, 1]);
@@ -105,7 +102,6 @@ mod tests {
             [[10, 64, -5], [11, 64, -5], [12, 64, -5]]
         );
         assert_eq!(api.blocks[1].nbt, Some(nbt.clone()));
-        assert_eq!(api.entities, std::slice::from_ref(&nbt));
         assert_eq!(source.blocks[1].state, BlockStateId(1));
         assert_eq!(source.blocks[1].nbt, Some(&nbt));
         source.blocks[1].state = BlockStateId(u32::MAX);
