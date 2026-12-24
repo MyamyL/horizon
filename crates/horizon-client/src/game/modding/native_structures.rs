@@ -328,6 +328,16 @@ mod tests {
         villager.insert("Pos".into(), doubles([8.75, 64.0, 21.5]));
         villager.insert("Rotation".into(), floats([120.0, 10.0]));
         assert_eq!(read.entities, [villager]);
+        // At the world's edge the block position wraps, as Java's does.
+        let edge = [i32::MAX, 64, 0];
+        let read = placements(
+            &template,
+            &transforms(),
+            edge,
+            Rotation::None,
+            Mirror::None,
+        );
+        assert_eq!(read.entities.len(), 1);
     }
 
     #[test]

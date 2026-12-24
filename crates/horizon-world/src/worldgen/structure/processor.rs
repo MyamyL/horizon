@@ -1640,7 +1640,8 @@ pub fn placed_entities(
     let (bounding_box, finalize) = (settings.bounding_box, settings.finalize_entities);
     template.entities.iter().filter_map(move |e| {
         let b = StructureTemplate::transform(e.block_pos, mirror, rotation, pivot);
-        let block_pos = [b[0] + position[0], b[1] + position[1], b[2] + position[2]];
+        // Java's int addition wraps.
+        let block_pos: [i32; 3] = std::array::from_fn(|i| b[i].wrapping_add(position[i]));
         if bounding_box.is_some_and(|bb| !bb.is_inside(block_pos)) {
             return None;
         }

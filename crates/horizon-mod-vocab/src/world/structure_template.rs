@@ -40,6 +40,7 @@ pub struct StructureTemplateSnapshot {
     pub blocks: Vec<StructureTemplateBlock>,
     /// The saved data of each entity placing the template would load, in the template's order:
     /// `Pos`, `Rotation` and a hanging entity's block and facing moved with it, without a `UUID`.
+    #[wire(since = 4, absent = Vec::new())]
     pub entities: Vec<Compound>,
 }
 
