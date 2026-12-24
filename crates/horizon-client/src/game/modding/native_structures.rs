@@ -4,10 +4,9 @@
 //! places its blocks one at a time.
 use super::{Game, api_values::TryIntoApi};
 use horizon_client::structure_block::parse_identifier;
-use horizon_core::nbt::{JavaString, Tag};
 use horizon_core::position::BlockPos;
 use horizon_core::random::{LegacyRandom, RandomSource, position_seed};
-use horizon_world::registry::{BlockRegistry, BlockStateId};
+use horizon_world::registry::BlockStateId;
 use horizon_world::worldgen::structure::processor::{PlaceSettings, placed_entity};
 use horizon_world::worldgen::structure::{Mirror, Rotation, StateTransforms, StructureTemplate};
 use mod_api::Compound;
@@ -15,11 +14,6 @@ use mod_api::content::crash::current_native_mod;
 
 use mod_api::{StructureMirror, StructureRotation, StructureTemplateSnapshot};
 
-/// The most entities a template read for a mod may hold. Past this or
-/// [`MAX_ENTITY_BYTES`] the read is refused before any of them is copied.
-const MAX_ENTITIES: usize = 65_536;
-/// The most memory a template's entities may take in a read for a mod, as [`fits`] counts it.
-const MAX_ENTITY_BYTES: usize = 64 << 20;
 /// The wire revision that added `StructureTemplateSnapshot::entities`.
 const ENTITIES_REVISION: u32 = 5;
 
@@ -47,8 +41,7 @@ impl Game<'_> {
     /// saved data each would be loaded from there. None for an id that doesn't parse or has a `.`
     /// or `..` part, a template the game doesn't have, an unknown or unavailable
     /// state mapping (the entire snapshot is refused), and on a client. None too, with a line in
-    /// the log, for a template with more than 65,536 entities or more than 64 MiB of them; a mod
-    /// built before the entities were added still reads its blocks.
+    /// the log, for a template too large to load (`TemplateFile`).
     /// API @API:structure_template@.
     pub(super) fn structure_template(
         &mut self,
@@ -65,16 +58,15 @@ impl Game<'_> {
         let id = template_id(id)?;
         let transforms = self.state_transforms()?;
         let registry = self.pack.assets.registry;
-        let caller = current_native_mod();
-        let with_entities = horizon_mod_runtime::guest_wire::revision_of(caller)
+        let with_entities = horizon_mod_runtime::guest_wire::revision_of(current_native_mod())
             .is_none_or(|revision| revision >= ENTITIES_REVISION);
         let entry = self.cached_template(&id)?;
-        let mut template = read_template(&entry.tag, registry, transforms, with_entities)
-            .inspect_err(|why| {
-                let caller = caller.unwrap_or("?");
-                log::warn!("mod {caller}: structure_template: `{id}` was not read: {why}");
-            })
-            .ok()?;
+        // A mod built before the entities is not sent them.
+        let mut template = if with_entities {
+            StructureTemplate::from_nbt(&entry.tag, registry, transforms)
+        } else {
+            StructureTemplate::from_nbt_without_entities(&entry.tag, registry, transforms)
+        };
         let entities = placed(&mut template, at, rotation, mirror);
         let mut snapshot = placements(&template, transforms, at, rotation, mirror)
             .try_into_api()
@@ -141,63 +133,6 @@ fn template_id(id: &str) -> Option<String> {
     path.split('/')
         .all(|part| part != "." && part != "..")
         .then_some(id)
-}
-
-/// The template saved as `tag`; its entities only for a mod that is sent them, and only when they
-/// are within the limits. The error says which one they are past.
-fn read_template(
-    tag: &Tag,
-    registry: &BlockRegistry,
-    transforms: &StateTransforms,
-    with_entities: bool,
-) -> Result<StructureTemplate, String> {
-    if !with_entities {
-        return Ok(StructureTemplate::from_nbt_without_entities(
-            tag, registry, transforms,
-        ));
-    }
-    let saved = StructureTemplate::saved_entities(tag);
-    if saved.len() > MAX_ENTITIES {
-        return Err(format!(
-            "it holds {} entities, more than the {MAX_ENTITIES} a mod can read",
-            saved.len()
-        ));
-    }
-    let mut left = MAX_ENTITY_BYTES;
-    if !saved.iter().all(|entity| fits(entity, &mut left)) {
-        return Err(format!(
-            "its entities take more than the {} MiB a mod can read",
-            MAX_ENTITY_BYTES >> 20
-        ));
-    }
-    Ok(StructureTemplate::from_nbt(tag, registry, transforms))
-}
-
-/// Takes the memory of `tag` out of `left`, stopping at once when it runs out: 64 bytes for each
-/// value with its place in its list or compound, and the text and arrays it holds.
-fn fits(tag: &Tag, left: &mut usize) -> bool {
-    let text = |text: &JavaString| text.0.len() * 2;
-    let own = match tag {
-        Tag::ByteArray(values) => values.len(),
-        Tag::IntArray(values) => values.len() * 4,
-        Tag::LongArray(values) => values.len() * 8,
-        Tag::String(value) => text(value),
-        _ => 0,
-    };
-    let Some(rest) = left.checked_sub(64 + own) else {
-        return false;
-    };
-    *left = rest;
-    match tag {
-        Tag::List(values) => values.iter().all(|value| fits(value, left)),
-        Tag::Compound(values) => values.iter().all(|(name, value)| {
-            left.checked_sub(text(name)).is_some_and(|rest| {
-                *left = rest;
-                fits(value, left)
-            })
-        }),
-        _ => true,
-    }
 }
 
 /// The entities placing `template` as [`placements`] does would load, moved out of it.
@@ -426,44 +361,6 @@ mod tests {
         let edge = [i32::MAX, 64, 0];
         let read = placed(&mut template, edge, Rotation::None, Mirror::None);
         assert_eq!(read.len(), 1);
-    }
-
-    /// A small file can hold millions of tiny entities, or one entity of millions of values. Both
-    /// are refused before they are copied, and a mod built before the entities still reads the
-    /// blocks.
-    #[test]
-    fn a_template_past_the_entity_limits_is_refused_and_read_without_them_by_an_older_mod() {
-        let saved = |entities: Vec<Tag>| {
-            Tag::compound([
-                (
-                    "size",
-                    Tag::List(vec![Tag::Int(1), Tag::Int(1), Tag::Int(1)]),
-                ),
-                ("palette", Tag::List(vec![named("minecraft:stone")])),
-                ("blocks", Tag::List(vec![block([0, 0, 0], 0, None)])),
-                ("entities", Tag::List(entities)),
-            ])
-        };
-        let entity = |nbt: Compound| Tag::compound([("nbt", Tag::Compound(nbt))]);
-        let read = |tag: &Tag, with_entities| {
-            read_template(tag, &registry(), &transforms(), with_entities).map(|template| {
-                (
-                    template.palettes()[0].blocks().len(),
-                    template.entities.len(),
-                )
-            })
-        };
-        let most = saved(vec![entity(Compound::new()); 65_536]);
-        assert_eq!(read(&most, true), Ok((1, 65_536)));
-        let many = saved(vec![entity(Compound::new()); 65_537]);
-        assert!(read(&many, true).unwrap_err().contains("65537 entities"));
-        let mut big = Compound::new();
-        big.insert("values".into(), Tag::List(vec![Tag::Byte(0); 1 << 20]));
-        let big = saved(vec![entity(big)]);
-        assert!(read(&big, true).unwrap_err().contains("64 MiB"));
-        for tag in [&many, &big] {
-            assert_eq!(read(tag, false), Ok((1, 0)));
-        }
     }
 
     #[test]

@@ -416,18 +416,10 @@ impl StructureTemplate {
     /// sorted by Y, X, Z.
     pub fn from_nbt(tag: &Tag, registry: &BlockRegistry, transforms: &StateTransforms) -> Self {
         let mut template = Self::from_nbt_without_entities(tag, registry, transforms);
-        template.entities = entities_of(Self::saved_entities(tag));
-        template
-    }
-    /// The entity list of a saved template, as it is saved.
-    pub fn saved_entities(tag: &Tag) -> &[Tag] {
-        match tag {
-            Tag::Compound(root) => match get(root, "entities") {
-                Some(Tag::List(list)) => list,
-                _ => &[],
-            },
-            _ => &[],
+        if let Some(Tag::List(list)) = tag.get("entities") {
+            template.entities = entities_of(list);
         }
+        template
     }
     /// [`from_nbt`](Self::from_nbt) with the template's entities left out.
     pub fn from_nbt_without_entities(
