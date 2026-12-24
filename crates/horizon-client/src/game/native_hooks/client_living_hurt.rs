@@ -36,30 +36,12 @@ impl Game<'_> {
         self.fire_client_living_hurt(entity, causing_entity, direct_entity);
     }
 
-    /// `client_local_hurt`: the local player's health dropped and `LocalPlayer.hurtTo`
-    /// would start its hurt flash with `hurt_time` and `hurt_animation_time` (both 10).
-    /// Listeners may zero them or set `suppress` to clear both.
+    /// `client_local_hurt`: the local player's health dropped by `damage` and `LocalPlayer.hurtTo`
+    /// would start its hurt flash with `hurt_time` (10). Listeners may change it.
     pub(in crate::game) fn native_client_local_hurt(
         &mut self,
         call: mod_api::__private::ClientLocalHurtCall<'_>,
     ) {
         self.fire_client_local_hurt(call);
-    }
-
-    /// Fire `client_local_hurt` for a local health drop about to start its flash.
-    pub(in crate::game) fn observe_client_local_hurt(
-        &mut self,
-        hurt_time: &mut i32,
-        hurt_animation_time: &mut i32,
-        suppress: &mut bool,
-    ) {
-        if !mod_api::__private::listened(mod_api::HookId::ClientLocalHurt) {
-            return;
-        }
-        self.native_client_local_hurt(mod_api::__private::ClientLocalHurtCall {
-            hurt_time,
-            hurt_animation_time,
-            suppress,
-        });
     }
 }

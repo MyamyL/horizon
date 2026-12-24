@@ -131,15 +131,15 @@ fn client_living_hurt_keeps_same_tick_notices_and_ignores_tilt_and_stale_victims
     );
 }
 
-/// `client_local_hurt` sees a local SetHealth drop's starting hurt timers and may
-/// replace them or suppress the whole flash; healing does not ask it.
+/// `client_local_hurt` sees a local SetHealth drop's starting hurt time and may change it or
+/// leave the flash out; healing does not ask it.
 #[test]
 #[ignore = "daily"]
 fn client_local_hurt_replaces_or_suppresses_the_local_hurt_flash() {
     #[derive(Default)]
     struct Seen {
-        calls: Vec<(i32, i32, bool)>,
-        suppress: bool,
+        calls: Vec<(f32, i32)>,
+        answer: i32,
     }
     struct LocalHurt(Arc<Mutex<Seen>>);
     #[mod_api::__subscriptions]
@@ -150,14 +150,8 @@ fn client_local_hurt_replaces_or_suppresses_the_local_hurt_flash() {
             event: &mut mod_api::ClientLocalHurtEvent,
         ) {
             let mut seen = self.0.lock().unwrap();
-            seen.calls
-                .push((event.hurt_time, event.hurt_animation_time, event.suppress));
-            if seen.suppress {
-                event.suppress = true;
-            } else {
-                event.hurt_time = 3;
-                event.hurt_animation_time = 4;
-            }
+            seen.calls.push((event.damage, event.hurt_time));
+            event.hurt_time = seen.answer;
         }
     }
     let seen = Arc::new(Mutex::new(Seen::default()));
@@ -199,6 +193,7 @@ fn client_local_hurt_replaces_or_suppresses_the_local_hurt_flash() {
                 }))
                 .unwrap();
             };
+            seen.lock().unwrap().answer = 3;
             // The first health sets the flag without flashing; the drop from 20 to 15 flashes.
             set_health(game, 20.0);
             set_health(game, 15.0);
@@ -209,11 +204,11 @@ fn client_local_hurt_replaces_or_suppresses_the_local_hurt_flash() {
                     h.hurt.hurt_duration,
                     h.hurt_animation_time
                 ),
-                (3, 3, 4)
+                (3, 3, 3)
             );
 
-            // A heal does not call the hook; a suppressed drop clears the flash.
-            seen.lock().unwrap().suppress = true;
+            // A heal does not call the hook; a drop without a hurt time clears the flash.
+            seen.lock().unwrap().answer = -1;
             set_health(game, 20.0);
             set_health(game, 12.0);
             let h = &game.player.as_ref().unwrap().health;
@@ -225,10 +220,7 @@ fn client_local_hurt_replaces_or_suppresses_the_local_hurt_flash() {
                 ),
                 (0, 0, 0)
             );
-            assert_eq!(
-                seen.lock().unwrap().calls,
-                [(10, 10, false), (10, 10, false)]
-            );
+            assert_eq!(seen.lock().unwrap().calls, [(5.0, 10), (8.0, 10)]);
         });
     });
 }

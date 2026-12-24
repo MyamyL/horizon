@@ -1669,33 +1669,28 @@ impl Game<'_> {
                     r.own_synced.health = true;
                     std::mem::replace(&mut r.flash_on_set_health, true)
                 });
-                if flash && self.player.is_some() {
-                    let damage = previous
+                if flash && let Some(pl) = &self.player {
+                    let damage = pl.health.health() - p.health;
+                    let mut hurt_time = 10;
+                    if damage > 0.0
+                        && mod_api::__private::listened(mod_api::HookId::ClientLocalHurt)
+                    {
+                        self.native_client_local_hurt(mod_api::__private::ClientLocalHurtCall {
+                            damage,
+                            hurt_time: &mut hurt_time,
+                        });
+                    }
+                    if let Some(pl) = self.player.as_mut() {
+                        (pl.health).flash_health_change_for(p.health, hurt_time);
+                    }
+                }
+                if flash
+                    && self.player.is_some()
+                    && let Some(damage) = previous
                         .map(|health| health - p.health)
-                        .filter(|v| *v > 0.0);
-                    if damage.is_some() {
-                        let mut hurt_time = 10;
-                        let mut hurt_animation_time = 10;
-                        let mut suppress = false;
-                        self.observe_client_local_hurt(
-                            &mut hurt_time,
-                            &mut hurt_animation_time,
-                            &mut suppress,
-                        );
-                        if let Some(pl) = self.player.as_mut() {
-                            pl.health.flash_health_change_with_hurt(
-                                p.health,
-                                hurt_time,
-                                hurt_animation_time,
-                                suppress,
-                            );
-                        }
-                    } else if let Some(pl) = self.player.as_mut() {
-                        pl.health.flash_health_change(p.health);
-                    }
-                    if let Some(damage) = damage {
-                        self.input_feedback(horizon_client::input_source::Feedback::Hurt(damage));
-                    }
+                        .filter(|v| *v > 0.0)
+                {
+                    self.input_feedback(horizon_client::input_source::Feedback::Hurt(damage));
                 }
                 self.apply_remote_health();
                 // A server can heal a cancelled death without a Respawn, even after

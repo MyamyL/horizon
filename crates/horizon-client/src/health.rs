@@ -1180,18 +1180,12 @@ impl PlayerHealth {
     /// health starts the hurt animation; `damageCooldownTime` (20 on a drop,
     /// 10 on a gain) is what lets `Hud.extractPlayerHealth` blink the hearts.
     pub fn flash_health_change(&mut self, health: f32) {
-        self.flash_health_change_with_hurt(health, 10, 10, false);
+        self.flash_health_change_for(health, 10);
     }
-    /// [`Self::flash_health_change`] after the local-hurt hook chose the hurt timers:
-    /// `hurt_time` and `hurt_animation_time` (negative counted as 0) replace the
-    /// vanilla 10s, and `suppress` clears both instead (`client_local_hurt`).
-    pub fn flash_health_change_with_hurt(
-        &mut self,
-        health: f32,
-        hurt_time: i32,
-        hurt_animation_time: i32,
-        suppress: bool,
-    ) {
+    /// [`Self::flash_health_change`] with a drop's `hurtTime` and `hurtDuration` of
+    /// `hurt_time` ticks (`client_local_hurt`). At 0 or less no flash or tilt is left, as
+    /// for a player never hurt.
+    pub fn flash_health_change_for(&mut self, health: f32, hurt_time: i32) {
         let damage = self.health() - health;
         if damage <= 0.0 {
             if damage < 0.0 {
@@ -1200,10 +1194,10 @@ impl PlayerHealth {
         } else {
             self.hurt.last_hurt = damage;
             self.hurt.cooldown = 20;
-            let shown = |ticks: i32| if suppress { 0 } else { ticks.max(0) };
-            self.hurt.hurt_duration = shown(hurt_time);
-            self.hurt.hurt_time = shown(hurt_time);
-            self.hurt_animation_time = shown(hurt_animation_time);
+            let hurt_time = hurt_time.max(0);
+            self.hurt.hurt_duration = hurt_time;
+            self.hurt.hurt_time = hurt_time;
+            self.hurt_animation_time = hurt_time;
         }
     }
 }
