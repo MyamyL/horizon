@@ -298,3 +298,69 @@ fn a_starving_player_gets_what_the_hook_wrote() {
         assert_eq!(sounds(&sent(rx)), 1, "and hears the hook's sound once");
     });
 }
+
+/// Runs the whole turn of a server player who starves in it, after `set` has changed their body,
+/// and gives the velocity their client is told.
+fn told_after_starving(set: impl FnOnce(&mut horizon_client::lan::guest::Guest)) -> [f64; 3] {
+    let mut told = None;
+    with_hit(false, |game, rx| {
+        game.streaming
+            .insert_remote(&mut game.world, horizon_client::chunk::Chunk::empty(0, 0));
+        game.for_player(super::commands::Target::Guest(GUEST), |game| {
+            let food = &mut game.player.as_mut().unwrap().health.food;
+            (food.food, food.saturation, food.exhaustion) = (0, 0.0, 0.0);
+            food.timer = 79;
+        });
+        game.lan
+            .as_mut()
+            .unwrap()
+            .hub
+            .update_guest(GUEST, |g| {
+                g.on_ground = false;
+                set(g);
+            })
+            .unwrap();
+        sent(rx);
+        game.guest_server_tick(GUEST);
+        let motions: Vec<_> = sent(rx)
+            .iter()
+            .filter_map(|p| match p {
+                C::SetEntityMotion(m) if m.id == GUEST as i32 => Some(m.velocity),
+                _ => None,
+            })
+            .collect();
+        let [velocity] = motions[..] else {
+            panic!("one motion packet: {motions:?}");
+        };
+        told = Some(velocity);
+    });
+    told.unwrap()
+}
+
+/// A hit before the turn has its own velocity to tell; the hook's push in the turn is newer.
+#[test]
+#[ignore = "daily"]
+fn a_push_in_the_turn_is_told_over_an_earlier_hits_velocity() {
+    let [x, y, z] = told_after_starving(|g| {
+        let motion = g.motion.as_mut().unwrap();
+        motion.velocity = Vec3::new(-0.4, 0.0, 0.0);
+        motion.health.sync_velocity = true;
+    });
+    // (-0.4, 0, 0) and the push, after one tick of travel through the air.
+    assert!(
+        (x - 0.091).abs() < 0.001 && (y - 0.6566).abs() < 0.001 && (z + 0.2275).abs() < 0.001,
+        "{:?}",
+        [x, y, z]
+    );
+}
+
+/// A gliding player's own movement stood before the hit, so it does not replace the push.
+#[test]
+#[ignore = "daily"]
+fn a_gliding_players_movement_does_not_replace_the_push() {
+    let [_, y, _] = told_after_starving(|g| {
+        g.fall_flying = true;
+        g.armor[1] = Some(super::ItemStack::new("minecraft:elytra", 1));
+    });
+    assert!(y > 0.5, "the push's 0.75 up reaches the travel: {y}");
+}

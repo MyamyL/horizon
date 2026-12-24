@@ -117,11 +117,14 @@ impl PlayerMotion {
     /// Apply what the hooks of this player's hit wrote on `level`. What is not the player's own
     /// velocity or invulnerable time waits for the game (`PlayerHealth::hit_writes`).
     pub(crate) fn apply_hit_writes(&mut self, level: &DamageLevel<'_>) {
-        self.health.sync_velocity |= level.apply_own_hit_writes(
+        if level.apply_own_hit_writes(
             self.entity_id as u32,
             &mut self.velocity,
             Some(&mut self.health.invulnerable_time),
-        );
+        ) {
+            self.health.sync_velocity = true;
+            self.health.velocity_written = true;
+        }
         self.health.hit_writes.append(&mut level.take_hit_writes());
     }
 }
