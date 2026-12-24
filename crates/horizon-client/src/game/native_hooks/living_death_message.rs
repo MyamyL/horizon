@@ -13,7 +13,7 @@ impl Game<'_> {
     /// A server player's death message, built and not yet sent (`ServerPlayer.die`).
     pub(in crate::game) fn native_player_death_message(
         &mut self,
-        player: mod_api::PlayerRef,
+        player: PlayerRef,
         source: &HurtSource<'_>,
         weapon: Option<&mod_api::ItemStack>,
         message: &mut Option<Text>,
