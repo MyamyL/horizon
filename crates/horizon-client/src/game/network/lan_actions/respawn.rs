@@ -557,19 +557,19 @@ impl Game<'_> {
                     .ui
                     .rules
                     .bool_at(horizon_client::gamerules::vanilla::SHOW_DEATH_MESSAGES);
-            let mut text = shown.then(|| {
-                let me = self.player_text(&name, uuid);
-                match cause {
-                    Some(key) => horizon_client::text::Text::translate(&key, &[me]),
-                    None if at[1] < self.world.below_world_y() => {
-                        horizon_client::text::Text::translate("death.attack.outOfWorld", &[me])
-                    }
-                    None => self.guest_death_message(conn, me),
+            // The name is asked once: each ask runs the name format hooks.
+            let named = shown.then(|| self.player_text(&name, uuid));
+            let mut text = named.clone().map(|me| match cause {
+                Some(key) => horizon_client::text::Text::translate(&key, &[me]),
+                None if at[1] < self.world.below_world_y() => {
+                    horizon_client::text::Text::translate("death.attack.outOfWorld", &[me])
                 }
+                None => self.guest_death_message(conn, me),
             });
             if text.is_some()
                 && mod_api::__private::listened(mod_api::HookId::PlayerDeathMessage)
                 && let Some((damage_type, causing)) = &blow
+                && let Some(player) = self.player_handle_of(uuid, id as u32)
             {
                 let source =
                     super::death_state::death_source(hit.as_deref(), damage_type, *causing);
@@ -577,10 +577,17 @@ impl Game<'_> {
                     .as_ref()
                     .and_then(|hit| hit.weapon.as_ref())
                     .and_then(|stack| stack.try_into_api().ok());
-                self.native_player_death_message(id as u32, &source, weapon.as_ref(), &mut text);
+                self.native_player_death_message(player, &source, weapon.as_ref(), &mut text);
             }
-            let message = if let Some(text) = text {
-                let display_name = self.player_text(&name, uuid);
+            // A listener may have removed a fake player, which moves the rows.
+            let Some(gi) = self
+                .lan
+                .as_ref()
+                .and_then(|host| host.hub.guests.iter().position(|g| g.conn == conn))
+            else {
+                return;
+            };
+            let message = if let Some((text, display_name)) = text.zip(named) {
                 let message = horizon_client::lan::data::component_nbt(&text.component());
                 kill_message = Some(horizon_client::lan::data::component_nbt(
                     &death_kill_message(&text, &display_name).component(),

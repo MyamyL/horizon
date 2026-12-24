@@ -18,7 +18,7 @@ const CONN: u32 = 31;
 const AT: [f64; 3] = [0.5, 70.0, 0.5];
 
 /// What a listener was told: the dying player, the blow and vanilla's message.
-type Asked = (u32, String, i32, String);
+type Asked = (u128, String, i32, String);
 
 struct Rewriter {
     asked: Arc<Mutex<Vec<Asked>>>,
@@ -33,7 +33,7 @@ impl Hooks for Rewriter {
         event: &mut PlayerDeathMessageEvent<'_>,
     ) {
         self.asked.lock().unwrap().push((
-            event.entity,
+            event.player.uuid(),
             event.source.damage_type.to_owned(),
             event.source.causing,
             event.message.as_ref().expect("vanilla's message").plain(),
@@ -114,12 +114,12 @@ fn kill(game: &mut Game<'_>, messages_on: bool) -> (String, Vec<String>) {
 #[ignore = "daily"]
 fn a_mod_replaces_a_players_death_message() {
     let (asked, screen, chat) = die(Some("Custom death"), true);
-    let [(entity, damage_type, causing, vanilla)] = &asked[..] else {
+    let [(player, damage_type, causing, vanilla)] = &asked[..] else {
         panic!("asked once: {asked:?}");
     };
     assert_eq!(
-        (*entity, damage_type.as_str(), *causing),
-        (CONN, "minecraft:mob_attack", 999)
+        (*player, damage_type.as_str(), *causing),
+        (21, "minecraft:mob_attack", 999)
     );
     // Not translated yet: `plain` gives a translation's key.
     assert_eq!(vanilla, "death.attack.mob");
