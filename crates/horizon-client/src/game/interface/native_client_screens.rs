@@ -52,6 +52,19 @@ impl Game<'_> {
         let _ = self.key_pressed(KeyCode::KeyE, KeyCode::KeyE);
         vehicle || self.screen != Screen::Playing
     }
+    /// `Minecraft.pauseGame(false)` from any screen: opens the pause menu with its
+    /// buttons, freeing the pointer and pausing single-player as Escape over the game does. False with no world or local player, or when a
+    /// `screen_opening` listener kept the previous screen.
+    pub(in crate::game) fn open_pause_screen(&mut self) -> bool {
+        if self.player.is_none() || self.title.is_some() {
+            return false;
+        }
+        self.pause_focus = None;
+        self.pause_menu = true;
+        self.set_screen(Screen::Paused);
+        self.capture(false);
+        self.screen == Screen::Paused
+    }
     /// `AbstractSignEditScreen`'s sign: its block position and the side the
     /// editor is on. None when no sign editor is open, or outside a world.
     pub(in crate::game) fn sign_editor(&self) -> Option<SignEditView> {
@@ -312,6 +325,26 @@ mod client_screen_tests {
             );
             assert!(!game.open_inventory(), "a screen is already open");
             assert_eq!(game.screen, Screen::Inventory);
+        });
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn opening_the_pause_screen_shows_the_pause_menu_without_notifying_the_server() {
+        with_client_game(|game| {
+            assert!(!game.open_pause_screen(), "no world or local player");
+            let mut reader = logged_in(game);
+            assert!(game.open_pause_screen());
+            assert_eq!(game.screen, Screen::Paused);
+            assert!(game.pause_menu, "PauseScreen(true) shows its buttons");
+            assert!(!game.captured, "the pointer is freed");
+            assert!(
+                sent(&mut reader).is_empty(),
+                "the pause menu opens without telling the server"
+            );
+            // Already paused: the call still reports the pause menu open.
+            assert!(game.open_pause_screen());
+            assert_eq!(game.screen, Screen::Paused);
         });
     }
 
