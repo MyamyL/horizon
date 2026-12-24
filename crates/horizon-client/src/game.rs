@@ -983,15 +983,22 @@ fn ticking_chunk(world: &World, x: i32, z: i32) -> bool {
 /// its neighbours loaded out to one chunk at a ticking level
 /// (`prepareTickingChunk`) and two at an entity-ticking one
 /// (`prepareEntityTickingChunk`). The ticket's own level stands for the
-/// holder's: the area it waits for is the one its own streaming loads.
+/// holder's: the area it waits for is the one its own streaming loads, so not a neighbour
+/// on ground another region has: that one never loads here, and the ticket would never end.
 fn portal_ticket_can_expire(
     world: &World,
+    streaming: &Streaming,
     ticket: &horizon_client::ticket_levels::PortalTicket,
 ) -> bool {
     let r = timed_ticket_reach(ticket);
     let (x, z) = ticket.chunk;
     world.chunks.get(&(x, z)).is_some_and(|c| c.lit)
-        && (-r..=r).all(|dz| (-r..=r).all(|dx| world.chunks.contains_key(&(x + dx, z + dz))))
+        && (-r..=r).all(|dz| {
+            (-r..=r).all(|dx| {
+                let near = (x + dx, z + dz);
+                world.chunks.contains_key(&near) || !streaming.may_hold(near)
+            })
+        })
 }
 /// How far around its chunk a timed ticket waits for the neighbours to load.
 fn timed_ticket_reach(ticket: &horizon_client::ticket_levels::PortalTicket) -> i32 {
@@ -1011,7 +1018,7 @@ fn timed_ticket_can_expire(
     streaming: &Streaming,
     ticket: &horizon_client::ticket_levels::PortalTicket,
 ) -> bool {
-    portal_ticket_can_expire(world, ticket)
+    portal_ticket_can_expire(world, streaming, ticket)
         || streaming.load_failed(world, ticket.chunk, timed_ticket_reach(ticket))
 }
 /// Key events carry the scancode's US-layout code, which ignores XKB options like
@@ -2310,6 +2317,7 @@ struct Game<'a> {
     dynamic_resolution: horizon_client::dynamic_resolution::DynamicResolution,
     /// The mobs `mob_geometry` drew last frame (`lastEntityRenderStateCount`).
     rendered_mobs: std::cell::Cell<usize>,
+    distant_mobs: std::cell::RefCell<creatures::distant_mobs::DistantMobs>,
     /// Whether a native mod requested background blur for this frame (`apply_screen_blur`).
     screen_blur_requested: std::cell::Cell<bool>,
     /// This frame's `DrawContext::blur_region` calls, which are capped.
@@ -12467,6 +12475,7 @@ impl<'a> Game<'a> {
             ),
             dynamic_resolution: Default::default(),
             rendered_mobs: Default::default(),
+            distant_mobs: Default::default(),
             screen_blur_requested: Default::default(),
             blur_regions: Default::default(),
             spawn_counts: HashMap::new(),
