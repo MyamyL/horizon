@@ -136,6 +136,16 @@ fn a_mod_silences_a_players_death_message() {
     assert!(chat.is_empty(), "{chat:?}");
 }
 
+/// A text too large to send is not sent: the chat would disconnect whoever got it.
+#[test]
+#[ignore = "daily"]
+fn an_oversized_death_message_keeps_vanillas() {
+    let (asked, screen, chat) = die(Some("x".repeat(40_000).leak()), true);
+    assert_eq!(asked.len(), 1);
+    assert_eq!(screen, "guest31 was slain by Killer");
+    assert_eq!(chat, [screen]);
+}
+
 /// With `show_death_messages` off there is no message to change.
 #[test]
 #[ignore = "daily"]
